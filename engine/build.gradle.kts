@@ -14,6 +14,7 @@ val wasmStdlib = configurations.create("wasmStdlib") { isTransitive = false }
 
 dependencies {
     implementation(libs.kotlin.compiler)
+    implementation(libs.bundles.kotlin.plugins)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(kotlin("test"))
     wasmStdlib(variantOf(libs.kotlin.stdlib.wasm) { artifactType("klib") })

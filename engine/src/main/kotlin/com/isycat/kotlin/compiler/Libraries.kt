@@ -14,7 +14,6 @@ import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
 import org.jetbrains.kotlin.cli.pipeline.jvm.JvmFrontendPipelinePhase
 import org.jetbrains.kotlin.com.intellij.openapi.Disposable
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
-import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.config.JvmTarget
@@ -64,7 +63,7 @@ sealed class Target {
 
     /**
      * A JVM: the JDK in the directory [jdk], and [classpath]'s jars and directories of classes. [arguments] are `kotlinc`'s,
-     * such as `-jvm-target 21` or `-Xcontext-parameters`.
+     * such as `-jvm-target 21` or `-Xcontext-parameters`, and `-P plugin:<id>:<key>=<value>` for a compiler plugin.
      */
     class Jvm(private val jdk: File, private val classpath: List<File>, private val arguments: List<String> = emptyList()) : Target() {
         override fun configure(configuration: CompilerConfiguration) {
@@ -77,14 +76,17 @@ sealed class Target {
         }
 
         override fun libraries(configuration: CompilerConfiguration, environment: KotlinCoreEnvironment, disposable: Disposable): Libraries =
-            JvmLibraries(configuration, environment)
+            JvmLibraries(configuration, environment, Plugins.registrars(parseCommandLineArguments<K2JVMCompilerArguments>(arguments).pluginOptions.orEmpty().toList(), configuration))
     }
 }
 
 /** The target's libraries, read once and kept, over which a session is made for each module of sources. */
-internal abstract class Libraries(protected val configuration: CompilerConfiguration, private val platform: TargetPlatform) {
+internal abstract class Libraries(
+    protected val configuration: CompilerConfiguration,
+    private val platform: TargetPlatform,
+    protected val extensions: List<FirExtensionRegistrar>,
+) {
     protected val rootName: Name = Name.special("<$MODULE>")
-    protected val extensions: List<FirExtensionRegistrar> = configuration.getCompilerExtensions(FirExtensionRegistrar)
 
     protected abstract val dependencies: DependencyListForCliModule
 
@@ -99,7 +101,7 @@ internal abstract class Libraries(protected val configuration: CompilerConfigura
     }
 }
 
-private class WebLibraries(files: List<File>, configuration: CompilerConfiguration, disposable: Disposable) : Libraries(configuration, WasmPlatforms.wasmJs) {
+private class WebLibraries(files: List<File>, configuration: CompilerConfiguration, disposable: Disposable) : Libraries(configuration, WasmPlatforms.wasmJs, emptyList()) {
     private val factory = FirWasmSessionFactory.of(WasmTarget.JS)
     private val shared = factory.createSharedLibrarySession(rootName, configuration, extensions)
     override val dependencies: DependencyListForCliModule
@@ -126,7 +128,8 @@ private class WebLibraries(files: List<File>, configuration: CompilerConfigurati
     }
 }
 
-private class JvmLibraries(configuration: CompilerConfiguration, environment: KotlinCoreEnvironment) : Libraries(configuration, JvmPlatforms.unspecifiedJvmPlatform) {
+private class JvmLibraries(configuration: CompilerConfiguration, environment: KotlinCoreEnvironment, plugins: List<FirExtensionRegistrar>) :
+    Libraries(configuration, JvmPlatforms.unspecifiedJvmPlatform, plugins) {
     @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
     private val project = environment.toVfsBasedProjectEnvironment()
 

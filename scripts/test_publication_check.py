@@ -161,6 +161,12 @@ class PublicationTest(unittest.TestCase):
         self.server.lost_answers.add(f"{JVM_DIR}/lib-jvm-1.0.0.jar")
         self.publish()
 
+    def test_a_file_larger_than_the_repository_takes_is_refused_before_any_upload(self):
+        largest = check.LARGEST
+        self.addCleanup(setattr, check, "LARGEST", largest)
+        check.LARGEST = os.path.getsize(f"{self.stage}/{JVM_DIR}/lib-jvm-1.0.0.jar") - 1
+        self.assert_fails("takes at most", "stage", self.manifest, self.stage)
+
     def test_an_artifact_needed_at_the_version_and_not_published_is_refused(self):
         self.publication(dependency="lib-extra")
         self.assert_fails("lib-extra", "stage", self.manifest, self.stage)

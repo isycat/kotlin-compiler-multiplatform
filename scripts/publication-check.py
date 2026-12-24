@@ -34,6 +34,7 @@ Any failure exits 1 with every problem listed. Standard library only.
 """
 import hashlib, json, os, re, sys, time, urllib.error, urllib.request, zipfile
 
+LARGEST = 32 << 20  # What repo.isycat.com takes in one request: more is refused with 413.
 ARCHIVES = (".jar", ".klib", ".aar", ".zip")
 
 
@@ -154,6 +155,9 @@ def check_file(path, label, problems):
         return False
     if os.path.getsize(path) == 0:
         problems.append(f"{label}: empty")
+        return False
+    if os.path.getsize(path) > LARGEST:
+        problems.append(f"{label}: {os.path.getsize(path)} bytes, and the repository takes at most {LARGEST}")
         return False
     name = os.path.basename(path)
     # A -metadata.jar is Kotlin's placeholder for an Apple target's shared sources: empty where it has none (0.7.1 too).

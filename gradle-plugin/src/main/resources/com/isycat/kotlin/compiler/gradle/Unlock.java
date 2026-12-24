@@ -18,7 +18,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Copies jars into a directory without their locks. The image runs on one thread, and GraalVM's WebAssembly backend
- * doesn't build the compiler's as its shrinker left them. `java Unlock.java <directory> <jar>...`
+ * doesn't build the compiler's as its shrinker left them. A copy's name starts with its place among them. `java Unlock.java <directory> <jar>...`
  */
 public class Unlock {
     private static ClassFile files;
@@ -34,7 +34,7 @@ public class Unlock {
         for (int i = 1; i < args.length; i++) {
             Path jar = Path.of(args[i]);
             try (var from = new ZipFile(jar.toFile());
-                 var to = new ZipOutputStream(Files.newOutputStream(Path.of(args[0]).resolve(jar.getFileName())))) {
+                 var to = new ZipOutputStream(Files.newOutputStream(Path.of(args[0]).resolve("%03d-%s".formatted(i, jar.getFileName()))))) {
                 for (ZipEntry entry : Collections.list(from.entries())) {
                     byte[] bytes = from.getInputStream(entry).readAllBytes();
                     if (entry.getName().endsWith(".class") && !entry.getName().startsWith("META-INF/")) bytes = unlocked(bytes);

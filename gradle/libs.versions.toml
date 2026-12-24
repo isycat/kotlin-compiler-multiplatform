@@ -2,8 +2,11 @@
 # The Kotlin compiler that is packaged, and the one that builds this.
 kotlin = "2.5.0"
 kotlinx-serialization = "1.9.0"
+# The GraalVM that compiles images (scripts/graalvm.py).
+graalvm = "25.0.4"
 
 [libraries]
+graalvm-nativeimage = { module = "org.graalvm.sdk:nativeimage", version.ref = "graalvm" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-stdlib-wasm = { module = "org.jetbrains.kotlin:kotlin-stdlib-wasm-js", version.ref = "kotlin" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }

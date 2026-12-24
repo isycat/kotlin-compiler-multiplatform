@@ -1,16 +1,16 @@
 name: CI
 
-# Builds the packages, then the examples with them for every target, on every push and pull request. What a push to dev or a release tag
+# Builds the packages, then the examples with them for every target, on every push and pull request. What a push to main or a release tag
 # built and tested is then published to https://repo.isycat.com, all or nothing:
-#   - push to dev            -> <version= of gradle.properties>-SNAPSHOT, over the last one
+#   - push to main            -> <version= of gradle.properties>-SNAPSHOT, over the last one
 #   - push tag release-<ver>  -> <ver>; gradle.properties on dev is then moved past it (the "next" job)
-# Work goes to dev; main is GitHub's default branch, and empty. Gradle's cache is written by dev, not by the default branch.
+# Work goes to dev, which is built and tested and publishes nothing; main is brought up to it by a fast-forward.
 # Standard runners only.
 
 on:
     push:
-        # A thread's own branch is built and tested as dev is, and not published.
-        branches: [ dev, 'rbt/**' ]
+        # Only main is published.
+        branches: [ main, dev, 'rbt/**' ]
         tags:
             - 'release-[0-9]+.[0-9]+.[0-9]+*'
     pull_request:
@@ -35,7 +35,7 @@ jobs:
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - name: The publish's checks hold
               run: python3 scripts/test_publication_check.py
             - name: Version
@@ -95,7 +95,7 @@ jobs:
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -138,7 +138,7 @@ jobs:
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -185,7 +185,7 @@ jobs:
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -250,7 +250,7 @@ jobs:
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -277,10 +277,10 @@ jobs:
                       build/publication-manifest.txt
                   if-no-files-found: error
 
-    # The one job that is given the repository's token, and only for a push to dev or a release tag.
+    # The one job that is given the repository's token, and only for a push to main or a release tag.
     publish:
         needs: [ native, web, browsers, package ]
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
         runs-on: ubuntu-latest
         # A release is never cut short. Snapshots go one at a time: while one is published, only the newest waits.
         concurrency:
@@ -303,7 +303,7 @@ jobs:
                   python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPOSITORY"
                   python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPOSITORY"
 
-    # A push made with the workflow's own token starts no workflow: the next push to dev publishes the new number's first snapshot.
+    # A push made with the workflow's own token starts no workflow: the next push to main publishes the new number's first snapshot.
     next:
         needs: [ packages, publish ]
         if: ${{ !cancelled() && github.ref_type == 'tag' && needs.publish.result == 'success' }}

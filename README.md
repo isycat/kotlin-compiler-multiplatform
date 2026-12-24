@@ -27,7 +27,7 @@ application { mainClass = "example.MainKt" }
 | `webImage` | WebAssembly and its script, in `build/webImage`. A page or its worker starts the program by `GraalVM.run([arguments], new GraalVM.Config())` |
 
 Without that line the build is an ordinary one for a JVM. The plugin is on `https://repo.isycat.com` (releases, and `-SNAPSHOT`
-versions from every push to `dev`), which `pluginManagement` and `dependencyResolutionManagement` in `settings.gradle.kts` name.
+versions from every push to `main`), which `pluginManagement` and `dependencyResolutionManagement` in `settings.gradle.kts` name.
 
 Both tasks download GraalVM once, into Gradle's home. `nativeImage` needs the system's C compiler and 8 GB of free memory,
 `webImage` 11 GB; each takes some 5 minutes. `arguments` adds to `native-image`'s own, `mainClass` starts an image elsewhere
@@ -65,8 +65,9 @@ Each is a Gradle project of its own.
 `python scripts/one-line.py build/stage 0.2.0-SNAPSHOT` checks that the example is the same program with JetBrains' compiler alone.
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) builds both examples for every target, on Windows, Linux and macOS and in Chrome, Edge,
-Firefox and WebKit, then publishes: a push to `dev` the snapshot of `gradle.properties`' version, a tag `release-<version>`
+Firefox and WebKit, then publishes: a push to `main` the snapshot of `gradle.properties`' version, a tag `release-<version>`
 that version.
+Work is pushed to `dev`, which is tested the same and publishes nothing.
 
 ## Licences
 

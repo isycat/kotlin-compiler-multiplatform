@@ -15,11 +15,22 @@ application { mainClass = "example.MainKt" }
 
 /** What the project that the program compiles is given: the standard library, for Java and for WebAssembly. */
 val libraries = configurations.create("libraries") { isTransitive = false }
+/** The compiler plugins that it is compiled with: `-Xplugin` names their jars. */
+val compilerPlugins = configurations.create("compilerPlugins") { isTransitive = false }
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0")
+    // On the program's own class path too: an image has no other classes.
+    for (plugin in listOf("compose", "serialization")) {
+        implementation("org.jetbrains.kotlin:kotlin-$plugin-compiler-plugin-embeddable:2.5.0")
+        compilerPlugins("org.jetbrains.kotlin:kotlin-$plugin-compiler-plugin-embeddable:2.5.0")
+    }
     libraries("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
     libraries("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:2.5.0@klib")
+    libraries("org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.9.0")
+    libraries("org.jetbrains.kotlinx:kotlinx-serialization-core-wasm-js:1.9.0@klib")
+    libraries("org.jetbrains.compose.runtime:runtime-desktop:1.8.2")
+    libraries("org.jetbrains.compose.runtime:runtime-wasm-js:1.8.2@klib")
 }
 
 /** The JDK's own classes as a jar, as a web page has no JDK: those of the one that runs the build. */
@@ -48,6 +59,12 @@ val jdk = tasks.register<Zip>("jdk") {
 tasks.processResources {
     into("libraries") {
         from(jdk)
-        from(libraries) { rename { if (it.endsWith(".klib")) "stdlib.klib" else "stdlib.jar" } }
+        // By what they are, not their versions: "kotlin-stdlib-wasm-js-2.5.0.klib" is "stdlib.klib".
+        from(files(libraries, compilerPlugins)) {
+            rename { file ->
+                val name = listOf("stdlib", "serialization-core", "runtime", "serialization-compiler", "compose-compiler").single { "-$it" in "-$file" }
+                name + "." + file.substringAfterLast('.')
+            }
+        }
     }
 }

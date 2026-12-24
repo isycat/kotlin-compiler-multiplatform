@@ -54,7 +54,7 @@ serialization's, SAM-with-receiver's, assignment's and scripting's are tried; Gr
 
 With `tasks.nativeImage { loadsPlugins = true }` the program also takes the jar of a plugin that it wasn't built with: GraalVM
 (25i6, for such an image) loads its classes as the program runs, and compiles what they run most to machine code. The image is
-several times larger, and building it takes 13 GB of free memory. It keeps what a plugin may call of the compiler, of Kotlin's
+some three times larger and half as slow again, with plugins or without, and building it takes 14 GB of free memory. It keeps what a plugin may call of the compiler, of Kotlin's
 library and of Java's
 ([`PluginsFeature.java`](compiler/src/main/java/com/isycat/kotlin/compiler/PluginsFeature.java)); a plugin that calls something
 else of them ends the program.

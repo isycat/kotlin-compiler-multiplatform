@@ -1,15 +1,16 @@
 name: CI
 
-# Builds the packages, then the examples with them for every target, on every push and pull request. What a push to main or a release tag
+# Builds the packages, then the examples with them for every target, on every push and pull request. What a push to dev or a release tag
 # built and tested is then published to https://repo.isycat.com, all or nothing:
-#   - push to main            -> <version= of gradle.properties>-SNAPSHOT, over the last one
-#   - push tag release-<ver>  -> <ver>; gradle.properties on main is then moved past it (the "next" job)
+#   - push to dev            -> <version= of gradle.properties>-SNAPSHOT, over the last one
+#   - push tag release-<ver>  -> <ver>; gradle.properties on dev is then moved past it (the "next" job)
+# Work goes to dev; main is GitHub's default branch, and empty. Gradle's cache is written by dev, not by the default branch.
 # Standard runners only.
 
 on:
     push:
-        # A thread's own branch is built and tested as main is, and not published.
-        branches: [ main, 'rbt/**' ]
+        # A thread's own branch is built and tested as dev is, and not published.
+        branches: [ dev, 'rbt/**' ]
         tags:
             - 'release-[0-9]+.[0-9]+.[0-9]+*'
     pull_request:
@@ -33,6 +34,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
             - name: The publish's checks hold
               run: python3 scripts/test_publication_check.py
             - name: Version
@@ -91,6 +94,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -115,7 +120,7 @@ jobs:
                   python examples/answers/native-test.py --glibc
 
     # Both on one Mac, and no publish waits for it: GitHub's Macs are few, and can take an hour to come. A release is tagged on
-    # a commit of main that passed here.
+    # a commit of dev that passed here.
     mac:
         needs: [ packages, web ]
         name: JVM, native and webkit (macos-latest)
@@ -132,6 +137,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -177,6 +184,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -240,6 +249,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -266,10 +277,10 @@ jobs:
                       build/publication-manifest.txt
                   if-no-files-found: error
 
-    # The one job that is given the repository's token, and only for a push to main or a release tag.
+    # The one job that is given the repository's token, and only for a push to dev or a release tag.
     publish:
         needs: [ native, web, browsers, package ]
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
         runs-on: ubuntu-latest
         # A release is never cut short. Snapshots go one at a time: while one is published, only the newest waits.
         concurrency:
@@ -292,7 +303,7 @@ jobs:
                   python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPOSITORY"
                   python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPOSITORY"
 
-    # A push made with the workflow's own token starts no workflow: the next push to main publishes the new number's first snapshot.
+    # A push made with the workflow's own token starts no workflow: the next push to dev publishes the new number's first snapshot.
     next:
         needs: [ packages, publish ]
         if: ${{ !cancelled() && github.ref_type == 'tag' && needs.publish.result == 'success' }}
@@ -302,7 +313,7 @@ jobs:
         steps:
             - uses: actions/checkout@v4
               with:
-                  ref: main
+                  ref: dev
             - name: Move gradle.properties past the release
               env:
                   RELEASED: ${{ needs.packages.outputs.version }}
@@ -310,12 +321,12 @@ jobs:
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   for attempt in 1 2 3 4; do
-                    git fetch -q origin main && git reset -q --hard origin/main
+                    git fetch -q origin dev && git reset -q --hard origin/dev
                     python3 scripts/publication-check.py next gradle.properties "$RELEASED"
                     if git diff --quiet; then exit 0; fi
                     git commit -qam "chore(version): the next snapshots follow $RELEASED"
-                    if git push -q origin HEAD:main; then exit 0; fi
+                    if git push -q origin HEAD:dev; then exit 0; fi
                     sleep $((attempt * 5))
                   done
-                  echo "::error::gradle.properties on main could not be moved past $RELEASED: change version= by hand"
+                  echo "::error::gradle.properties on dev could not be moved past $RELEASED: change version= by hand"
                   exit 1

@@ -36,6 +36,9 @@ public abstract class NativeImage extends ImageTask {
         "--features=com.isycat.kotlin.compiler.PluginsFeature");
 
     @Override
+    Tools.Tool graalvm() { return getLoadsPlugins().get() ? Tools.GRAALVM_LOADING : Tools.GRAALVM; }
+
+    @Override
     void image(Path graalvm, Path work, Path output) throws IOException {
         // The compiler makes much and drops it soon: with room for it, the memory is cleaned up a third as often.
         List<String> arguments = new ArrayList<>(List.of("-O2", "-march=compatibility", "-R:MinHeapSize=1g", "-R:MaxNewSize=256m", "-cp", jars(getClasspath())));

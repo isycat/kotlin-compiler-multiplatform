@@ -45,6 +45,9 @@ public abstract class ImageTask extends DefaultTask {
 
     @Inject protected abstract FileSystemOperations getFiles();
 
+    /** The GraalVM that makes the image. */
+    Tools.Tool graalvm() { return Tools.GRAALVM; }
+
     /** Makes the image in {@code work}, an empty directory, and what is to be kept of it in {@code output}, another. */
     abstract void image(Path graalvm, Path work, Path output) throws IOException;
 
@@ -54,7 +57,7 @@ public abstract class ImageTask extends DefaultTask {
         getFiles().delete(it -> it.delete(output, work));
         Files.createDirectories(output);
         Files.createDirectories(work);
-        Path archive = tools().archive(Tools.GRAALVM);
+        Path archive = tools().archive(graalvm());
         Path graalvm = Tools.MAC ? archive.resolve("Contents/Home") : archive;
         image(graalvm, work, output);
         // An image holds parts of GraalVM, whose terms go with it.

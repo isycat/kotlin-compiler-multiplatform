@@ -51,8 +51,17 @@ server.listen(0, "127.0.0.1", async () => {
         const list = "package p\nval all = listOf(twice(1)).fi"
         assert.ok((await ask("complete", list, 1, list.length - 2, list.length)).some(o => o[0] === "filter" && o[3] === "filter {  }"))
         assert.match((await ask("describe", list, 1, list.indexOf("twice")))[0], /^fun twice\(x: Int\)/)
-        // A deep expression has the compiler deep in its own calls, and code it can't manage is answered, not hung on.
-        assert.deepEqual(await check("package p\nval deep = " + "(".repeat(150) + "1" + ")".repeat(150)), [])
+        // Nested code has the compiler deep in its own calls. How deep fits is the browser's: WebKit's stack is the smallest, and
+        // holds less until it has optimised the code. So 150 parentheses are only asked of the others.
+        const parentheses = depth => "package p\nval deep = " + "(".repeat(depth) + "1" + ")".repeat(depth)
+        const lambdas = depth => "package p\nval deep = " + "run { ".repeat(depth) + "1" + " }".repeat(depth)
+        for (const [nested, name, most] of [[parentheses, "parentheses", 150], [lambdas, "lambdas", 40]])
+            for (const depth of [most / 5, most / 2, most]) {
+                const found = await check(nested(depth))
+                console.log(depth, name + ":", String(found).slice(0, 100) || "right")
+                if (depth < most || process.argv[2] !== "webkit") assert.deepEqual(found, [])
+            }
+        // Code it can't manage is answered, not hung on, and the next request is answered right.
         const long = "package p\nval sum = 1" + " + 1".repeat(3000)
         console.log("3,000 terms:", String(await check(long)).slice(0, 100))
         assert.deepEqual(await check(use.replace("missing", "2")), [])

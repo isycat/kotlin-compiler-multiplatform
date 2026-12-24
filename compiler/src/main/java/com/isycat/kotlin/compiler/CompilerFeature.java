@@ -27,8 +27,8 @@ import org.jetbrains.org.objectweb.asm.tree.MethodInsnNode;
 /**
  * Tells GraalVM what the compiler reflects on, read from the compiler's own classes as the image is built: the classes
  * IntelliJ's container may make (named in code as a class, or marked as a service), the fields looked up by name as a class is
- * made ready, the arrays of syntax elements, and `kotlinc`'s arguments. An agent's list, made by running the compiler, has only
- * what the code it was given needed; what this can't see is in reachability-metadata.json.
+ * made ready, the arrays of syntax elements, objects whose properties are listed, and `kotlinc`'s arguments. An agent's list,
+ * made by running the compiler, has only what the code it was given needed; what this can't see is in reachability-metadata.json.
  */
 final class CompilerFeature implements Feature {
     /** Methods given a field's name, and the class it is in where not the caller's. */
@@ -67,7 +67,7 @@ final class CompilerFeature implements Feature {
     }
 
     private static void read(BeforeAnalysisAccess access, Map<String, ClassNode> classes, Set<String> plugins) {
-        Set<String> made = new TreeSet<>(plugins), arrays = new TreeSet<>();
+        Set<String> made = new TreeSet<>(plugins), arrays = new TreeSet<>(), listed = new TreeSet<>();
         Map<String, Set<String>> fields = new TreeMap<>();
         for (var read : classes.values()) {
             if (isService(read.visibleAnnotations) || isService(read.invisibleAnnotations)) made.add(read.name);
@@ -75,13 +75,14 @@ final class CompilerFeature implements Feature {
             boolean environment = read.name.startsWith(KOTLIN + "cli/") || read.name.startsWith(INTELLIJ + "core/") || read.name.startsWith(INTELLIJ + "mock/");
             for (var method : read.methods) {
                 Set<String> named = new HashSet<>(), texts = new HashSet<>();
-                boolean looksUp = false, extendable = false;
+                boolean looksUp = false, extendable = false, lists = false;
                 for (var instruction : method.instructions) {
                     if (instruction instanceof LdcInsnNode constant) {
                         if (constant.cst instanceof Type of && of.getSort() == Type.OBJECT) named.add(of.getInternalName());
                         if (constant.cst instanceof String text) texts.add(text);
                     }
                     if (instruction instanceof MethodInsnNode call) {
+                        lists |= call.owner.equals("kotlin/reflect/full/KClasses") && call.name.equals("getDeclaredMemberProperties");
                         looksUp |= LOOK_UPS.contains(call.name);
                         extendable |= call.name.equals("registerExtensionPoint") || call.name.equals("<init>") && call.owner.equals(KOTLIN + "extensions/ProjectExtensionDescriptor");
                     }
@@ -89,6 +90,8 @@ final class CompilerFeature implements Feature {
                 if (environment) made.addAll(named);
                 // An extension point keeps what plugins add to it in an array of its class.
                 if (extendable) arrays.addAll(named);
+                // The kinds of declarations and statements a klib names are read from the properties of the objects that hold them.
+                if (lists) listed.addAll(named);
                 if (!looksUp) continue;
                 named.add(read.name);
                 for (String of : named) {
@@ -114,6 +117,13 @@ final class CompilerFeature implements Feature {
             if (of == null) continue;
             RuntimeReflection.register(of);
             constructors(of);
+        }
+        for (String name : listed) {
+            Class<?> of = access.findClassByName(dotted(name));
+            RuntimeReflection.register(of, of.getEnclosingClass());
+            RuntimeReflection.registerAllDeclaredFields(of);
+            RuntimeReflection.registerAllDeclaredMethods(of);
+            RuntimeReflection.register(of.getDeclaredMethods());
         }
         fields.forEach((name, looked) -> {
             Class<?> of = access.findClassByName(dotted(name));

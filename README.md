@@ -39,6 +39,19 @@ what it needs to compile it. That is what the compiler reflects on, read from it
 ([`CompilerFeature.java`](compiler/src/main/java/com/isycat/kotlin/compiler/CompilerFeature.java)), and the few methods of the
 class library that GraalVM has to be given another way, each in a file of its own beside it.
 
+## Compiler plugins
+
+They work as they are, with `kotlinc`'s own arguments: `-Xplugin=<its jar>` and `-P plugin:<id>:<key>=<value>`, as a build gives
+them. The plugin's jar is an ordinary dependency of the program too, at the compiler's version:
+
+```kotlin
+dependencies { implementation("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.5.0") }
+```
+
+The compiler reads in the jar that `-Xplugin` names which classes to make, and finds them in the image. Compose's,
+serialization's, SAM-with-receiver's, assignment's and scripting's are tried; Gradle names scripting's
+(`kotlin-scripting-compiler-embeddable`) in every compilation.
+
 ## What an image can't do
 
 - Load a jar's classes while it runs: a compiler plugin, an annotation processor or a script's definition has to be on the
@@ -52,8 +65,8 @@ class library that GraalVM has to be given another way, each in a file of its ow
 
 Each is a Gradle project of its own.
 
-- [`modules`](examples/modules) compiles a project of two modules with `K2JVMCompiler` and `KotlinWasmCompiler`: `expect` and
-  `actual`, `internal`, and Kotlin and Java files that use each other. It says and makes the same on a JVM, native and in a page.
+- [`modules`](examples/modules) compiles a project of three modules with `K2JVMCompiler` and `KotlinWasmCompiler`: `expect` and
+  `actual`, `internal`, Kotlin and Java files that use each other, and Compose's and serialization's plugins. It says and makes the same on a JVM, native and in a page.
 - [`answers`](examples/answers) keeps the compiler running for an editor: a page's worker, or a native library, is asked for a
   file's problems, completions and descriptions as it is typed. Its page is published as
   `kotlin-compiler-multiplatform-browser`; its [README](examples/answers/README.md) has the requests.

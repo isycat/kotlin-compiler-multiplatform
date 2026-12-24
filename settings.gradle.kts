@@ -20,3 +20,5 @@ rootProject.name = "kotlin-compiler-multiplatform"
 include(":engine")
 // It as WebAssembly, for a web page.
 include(":browser")
+// It as a native library, for a program on each system.
+include(":native")

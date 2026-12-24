@@ -2,7 +2,6 @@
 
 package com.isycat.kotlin.compiler
 
-import java.io.File
 import java.util.Collections
 import java.util.IdentityHashMap
 import org.jetbrains.kotlin.CoreEnvironmentDeprecation
@@ -18,17 +17,13 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
-import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
-import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.diagnostics.KtDiagnosticWithSource
 import org.jetbrains.kotlin.diagnostics.Severity
 import org.jetbrains.kotlin.diagnostics.impl.DiagnosticsCollectorImpl
-import org.jetbrains.kotlin.fir.DependencyListForCliModule
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirSession
-import org.jetbrains.kotlin.fir.FirSourceModuleData
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.builder.PsiRawFirBuilder
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
@@ -41,34 +36,22 @@ import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirImplicitInvokeCall
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess
-import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.pipeline.SingleModuleFrontendOutput
 import org.jetbrains.kotlin.fir.pipeline.runCheckers
 import org.jetbrains.kotlin.fir.pipeline.runPlatformCheckers
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.providers.firProvider
-import org.jetbrains.kotlin.fir.resolve.providers.impl.FirBuiltinSyntheticFunctionInterfaceProvider
 import org.jetbrains.kotlin.fir.resolve.providers.impl.FirProviderImpl
-import org.jetbrains.kotlin.fir.resolve.providers.impl.syntheticFunctionInterfacesSymbolProvider
 import org.jetbrains.kotlin.fir.resolve.transformers.FirGlobalResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.FirTransformerBasedResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.createAllCompilerResolveProcessors
-import org.jetbrains.kotlin.fir.session.FirWasmSessionFactory
-import org.jetbrains.kotlin.fir.session.KmpModuleKind
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
-import org.jetbrains.kotlin.io.ZipFileSystemCacheableAccessor
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.library.KotlinAbiVersion
-import org.jetbrains.kotlin.library.loader.KlibLoader
-import org.jetbrains.kotlin.library.loader.KlibPlatformChecker
-import org.jetbrains.kotlin.name.Name
-import org.jetbrains.kotlin.platform.wasm.WasmPlatforms
-import org.jetbrains.kotlin.platform.wasm.WasmTarget
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtClassLikeDeclaration
@@ -77,7 +60,6 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
-import org.jetbrains.kotlin.wasm.config.WasmConfigurationKeys
 
 /** A source: its file's name and text. */
 internal data class Source(val name: String, val text: String)
@@ -97,39 +79,22 @@ internal class Resolved(val file: KtFile, val session: FirSession, val scopeSess
 }
 
 /**
- * Kotlin sources resolved together as one module by the compiler's K2 frontend, over [libraries] (Kotlin/Wasm's klibs for
- * JavaScript, each a file or a directory). What it reads of the libraries is read once. The module is kept as resolved
+ * Kotlin sources resolved together as one module by the compiler's K2 frontend, over [target]'s
+ * libraries. What it reads of them is read once. The module is kept as resolved
  * until a text changes, whichever of its files is asked about. One request at a time.
  */
-internal class Analysis(libraries: List<File>) : AutoCloseable {
+internal class Analysis(target: Target) : AutoCloseable {
     private val disposable = Disposer.newDisposable("Kotlin analysis")
     private val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
-        put(CommonConfigurationKeys.MODULE_NAME, MODULE)
-        put(JVMConfigurationKeys.NO_JDK, true)
-        put(WasmConfigurationKeys.WASM_TARGET, WasmTarget.JS)
+        put(CommonConfigurationKeys.MODULE_NAME, Libraries.MODULE)
+        target.configure(this)
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
     @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
     private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
     private val trees = KtPsiFactory(environment.project, markGenerated = false)
 
-    private val factory = FirWasmSessionFactory.of(WasmTarget.JS)
-    private val rootName = Name.special("<$MODULE>")
-    private val extensions = configuration.getCompilerExtensions(FirExtensionRegistrar)
-    private val sharedSession = factory.createSharedLibrarySession(rootName, configuration, extensions)
-    private val dependencies: DependencyListForCliModule
-
-    init {
-        val klibs = KlibLoader {
-            libraryPaths(libraries.map { it.absolutePath })
-            platformChecker(KlibPlatformChecker.Wasm(WasmTarget.JS.alias))
-            maxPermittedAbiVersion(KotlinAbiVersion.CURRENT)
-            // Opening a klib reads its whole index: each stays open until the environment is freed.
-            zipFileSystemAccessor(ZipFileSystemCacheableAccessor(KLIBS_OPEN).also { Disposer.register(disposable, it::reset) })
-        }.load().librariesStdlibFirst
-        dependencies = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.path.toString() }) }
-        factory.createLibrarySession(klibs, sharedSession, dependencies.moduleDataProvider, extensions, configuration)
-    }
+    private val libraries = target.libraries(configuration, environment, disposable)
 
     /** A module: its trees [files], built as [fir], its declarations resolved, its bodies as they are asked for. */
     private class Module(val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scopes: ScopeSession, val resolution: LazyResolution) {
@@ -228,10 +193,7 @@ internal class Analysis(libraries: List<File>) : AutoCloseable {
 
     /** The module of [files], in a session of its own over the libraries': its declarations resolved as the compiler's phases before the bodies' do. */
     private fun make(files: List<KtFile>): Module {
-        val data = FirSourceModuleData(rootName, dependencies.regularDependencies, dependencies.dependsOnDependencies, dependencies.friendDependencies, WasmPlatforms.wasmJs)
-        val session = factory.createSourceSession(data, extensions, configuration, KmpModuleKind.SingleModule, null) {
-            registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, sharedSession.syntheticFunctionInterfacesSymbolProvider)
-        }
+        val session = libraries.sourceSession()
         val provider = session.firProvider as FirProviderImpl
         val fir = files.map { PsiRawFirBuilder(session, provider.kotlinScopeProvider).buildFirFile(it).also(provider::recordFile) }
         val scopes = ScopeSession()
@@ -322,12 +284,5 @@ internal class Analysis(libraries: List<File>) : AutoCloseable {
             }
         })
         return resolved
-    }
-
-    private companion object {
-        const val MODULE = "sources"
-
-        /** How many klibs are kept open at most, those last read. */
-        const val KLIBS_OPEN = 64
     }
 }

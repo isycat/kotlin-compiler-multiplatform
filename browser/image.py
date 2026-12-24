@@ -2,21 +2,21 @@
 
     ./gradlew :engine:image && ./gradlew --stop && python browser/image.py
 
-GraalVM and Binaryen are downloaded into browser/build/tools.
+GraalVM and Binaryen are downloaded into build/tools.
 """
-import hashlib
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import tarfile
+import sys
 
 here = Path(__file__).resolve().parent
-engine, image = here.parent / "engine/build/image", here / "image"
-out, tools, work = (here / "build" / name for name in ("page", "tools", "image"))
+sys.path.append(str(here.parent / "scripts"))
+from graalvm import graalvm, tool
 
-GRAALVM = ("https://download.oracle.com/graalvm/25/archive/graalvm-jdk-25.0.4_linux-x64_bin.tar.gz",
-           "76007c309f821aaf435bce63162ea0395587fc77350801c81643fe7feea37276")
+engine, image = here.parent / "engine/build/image", here / "image"
+out, work = here / "build/page", here / "build/image"
+
 BINARYEN = ("https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz",
             "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe")
 ENTRY = "com.isycat.kotlin.compiler.Page"
@@ -29,29 +29,9 @@ LOADER = ("""    const file = await runtime.fetchData(wasmPath);
 """)
 
 
-def tool(name, source):
-    """The directory a pinned archive holds, unpacked once."""
-    url, digest = source
-    home = tools / f"{name}-{digest[:12]}"
-    if not home.exists():
-        tools.mkdir(parents=True, exist_ok=True)
-        archive, part = tools / "download", tools / "unpacked"
-        subprocess.run(["curl", "-fsSL", "--retry", "2", "-o", str(archive), url], check=True)
-        with archive.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                raise SystemExit(f"{url}: digest mismatch")
-        shutil.rmtree(part, ignore_errors=True)
-        with tarfile.open(archive) as package:
-            package.extractall(part, filter="tar")
-        next(part.iterdir()).rename(home)
-        part.rmdir()
-        archive.unlink()
-    return home
-
-
 if not (engine / "stdlib.klib").is_file():
     raise SystemExit(f"{engine} has no stdlib.klib: run ./gradlew :engine:image first")
-graal, binaryen = tool("graalvm", GRAALVM), tool("binaryen", BINARYEN)
+graal, binaryen = graalvm(), tool("binaryen", *BINARYEN)
 environment = {**os.environ, "JAVA_HOME": str(graal), "PATH": f"{binaryen / 'bin'}{os.pathsep}{os.environ['PATH']}"}
 
 

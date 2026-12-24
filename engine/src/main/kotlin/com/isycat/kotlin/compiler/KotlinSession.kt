@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Kotlin's compiler kept running, over [libraries] (Kotlin/Wasm's klibs for JavaScript). It answers requests, each a line of
+ * Kotlin's compiler kept running, for [target]. It answers requests, each a line of
  * JSON, one at a time: `[what, sources, ...]`, where a source is `[path, text]` and `what` is
  * `check`: every source's problems, or with a source's index that one's alone, each
  * `[source, kind, whether it is an error, start, end, message]`;
@@ -21,8 +21,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * `describe`, with a source's index and an offset: `[what the name there stands for]`, or `[null]`.
  * Offsets are in UTF-16 units. What fails is answered with the failure's name, a string.
  */
-class KotlinSession(libraries: List<File>) : AutoCloseable {
-    private val analysis = Analysis(libraries)
+class KotlinSession(target: Target) : AutoCloseable {
+    private val analysis = Analysis(target)
+
+    /** For a web page, over [klibs]. */
+    constructor(klibs: List<File>) : this(Target.Web(klibs))
 
     fun answer(line: String): String = try {
         val request = Json.parseToJsonElement(line).jsonArray
@@ -82,9 +85,22 @@ class KotlinSession(libraries: List<File>) : AutoCloseable {
     }
 
     companion object {
-        /** Answers standard input's requests, a line each, on standard output, over the klibs [libraries] names. */
+        /**
+         * A session for [arguments]: `<klib>...` for a web page, or `-jdk <directory> -classpath <jars and directories>
+         * [kotlinc's arguments]` for a JVM.
+         */
         @JvmStatic
-        fun main(libraries: Array<String>) = KotlinSession(libraries.map(::File)).use { session ->
+        fun of(vararg arguments: String) = KotlinSession(
+            if (arguments.firstOrNull() != "-jdk") Target.Web(arguments.map(::File))
+            else {
+                require(arguments.size > 3 && arguments[2] == "-classpath") { "After -jdk <directory> comes -classpath" }
+                Target.Jvm(File(arguments[1]), arguments[3].split(File.pathSeparator).filter(String::isNotEmpty).map(::File), arguments.drop(4))
+            },
+        )
+
+        /** Answers standard input's requests, a line each, on standard output, by the session [of] [arguments]. */
+        @JvmStatic
+        fun main(arguments: Array<String>) = of(*arguments).use { session ->
             val input = System.`in`.bufferedReader(Charsets.UTF_8)
             val output = System.out.bufferedWriter(Charsets.UTF_8)
             while (true) {

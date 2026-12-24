@@ -116,11 +116,11 @@ final class WebInflater {
 /** The compiler's reader of jars maps them to memory, and its jars' files are made of what it finds there: here of {@link WebJar}'s. */
 @TargetClass(className = "org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarHandler", onlyWith = Web.class)
 final class UnmappedJar {
-    @Alias private final FastJarFileSystem fileSystem;
-    @Alias private final File file;
-    @Alias private final VirtualFile myRoot;
-    @Alias private final byte[] cachedManifest;
-    @Inject private final WebJar jar;
+    @Alias private FastJarFileSystem fileSystem;
+    @Alias private File file;
+    @Alias private VirtualFile myRoot;
+    @Alias private byte[] cachedManifest;
+    @Inject private WebJar jar;
 
     @Substitute
     UnmappedJar(FastJarFileSystem system, String path) throws IOException {

@@ -33,6 +33,13 @@ Both tasks download GraalVM once, into Gradle's home. `nativeImage` needs the sy
 `webImage` 11 GB; each takes some 5 minutes. `arguments` adds to `native-image`'s own, `mainClass` starts an image elsewhere
 than the application does, and `profile` takes a recording made with `--pgo-instrument`.
 
+A compiler plugin whose jar is on the program's class path is compiled with it. With `tasks.nativeImage { loadsPlugins = true }`
+the program also takes the jar of any other as it runs, by `kotlinc`'s own `-Xplugin`: GraalVM loads its classes, and compiles
+what they run most to machine code. Such an image is several times larger, and building it takes 13 GB of free memory. It keeps
+what a plugin may call of the compiler, Kotlin's library and Java's
+([`PluginsFeature.java`](compiler/src/main/java/com/isycat/kotlin/compiler/PluginsFeature.java)); a plugin that calls something
+else of them ends the program.
+
 A build that runs GraalVM's own Gradle plugin or `native-image` for a native program takes
 `com.isycat:kotlin-compiler-multiplatform:0.2.0` in place of JetBrains' dependency: it brings the compiler, and tells GraalVM
 what it needs to compile it. That is what the compiler reflects on, read from its own jar and its plugins' as the image is built
@@ -41,8 +48,8 @@ class library that GraalVM has to be given another way, each in a file of its ow
 
 ## What an image can't do
 
-- Load a jar's classes while it runs: a compiler plugin, an annotation processor or a script's definition has to be on the
-  program's class path as it is built.
+- Load a jar's classes while it runs, unless it is native and built with `loadsPlugins`: a compiler plugin, an annotation
+  processor or a script's definition has to be on the program's class path as it is built.
 - In a page there is no JDK and no disk. The program puts the libraries it compiles against, the JDK's classes too, into the
   image's own files, as [`examples/modules`](examples/modules) does.
 - A browser's stack is smaller than a JVM's: code nested some 80 lambdas deep fails there, in Safari from between 20 and 40.
@@ -54,6 +61,8 @@ Each is a Gradle project of its own.
 
 - [`modules`](examples/modules) compiles a project of two modules with `K2JVMCompiler` and `KotlinWasmCompiler`: `expect` and
   `actual`, `internal`, and Kotlin and Java files that use each other. It says and makes the same on a JVM, native and in a page.
+- [`kotlinc`](examples/kotlinc) is `kotlinc` itself, native, for any compiler plugin. Its test compiles files with five that it
+  isn't built with, two of them not JetBrains': it says and makes the same as on a JVM.
 - [`answers`](examples/answers) keeps the compiler running for an editor: a page's worker, or a native library, is asked for a
   file's problems, completions and descriptions as it is typed. Its page is published as
   `kotlin-compiler-multiplatform-browser`; its [README](examples/answers/README.md) has the requests.

@@ -22,10 +22,10 @@ record Tools(Path directory, ExecOperations processes) {
     /** A tool's archive for each system, and its SHA-256. */
     record Tool(String name, String url, String linux, String linuxDigest, String windows, String windowsDigest, String mac, String macDigest) {}
 
-    static final Tool GRAALVM = new Tool("graalvm", "https://download.oracle.com/graalvm/25/archive/graalvm-jdk-25.0.4_",
-        "linux-x64_bin.tar.gz", "76007c309f821aaf435bce63162ea0395587fc77350801c81643fe7feea37276",
-        "windows-x64_bin.zip", "5198b29a6448cb72b9a3cef10866723e2d1e2ec4799561a344e032bb7c61e555",
-        "macos-aarch64_bin.tar.gz", "0b79e23c133facbad2f7aa55a3b76d17bd59d2fa15e2735bb63391ace223fd13");
+    static final Tool GRAALVM = new Tool("graalvm", "https://gds.oracle.com/download/graal/25i6/archive/graalvm-jdk-25i6-25.0.5.1_",
+        "linux-x64_bin.tar.gz", "c258365739c022ee2189bc83dac72c3627f34cb0b02668e4bd3969380ed54b69",
+        "windows-x64_bin.zip", "df911e6099eed9242d305f7ca31ec7f14ed9168f313c4953523b4e73a63c86f0",
+        "macos-aarch64_bin.tar.gz", "5c0182f80bff02da9266a9928606e65ea2ac53a8cdb195fb3680972378e4e192");
     static final Tool BINARYEN = new Tool("binaryen", "https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-",
         "x86_64-linux.tar.gz", "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe",
         "x86_64-windows.tar.gz", "7b3568424a0f871a52865d5c78177db646b1832a8c487321e27703103f936880",

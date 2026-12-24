@@ -1,0 +1,3 @@
+# Every artifact a publish uploads, each or none.
+kotlin-compiler-multiplatform-jvm
+kotlin-compiler-multiplatform-browser

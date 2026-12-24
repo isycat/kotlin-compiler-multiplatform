@@ -1,0 +1,204 @@
+name: CI
+
+# Builds the compiler for every target and tests it, on every push and pull request. What a push to main or a release tag
+# built and tested is then published to https://repo.isycat.com, all or nothing:
+#   - push to main            -> <version= of gradle.properties>-SNAPSHOT, over the last one
+#   - push tag release-<ver>  -> <ver>; gradle.properties on main is then moved past it (the "next" job)
+# Standard runners only.
+
+on:
+    push:
+        branches: [ main ]
+        tags:
+            - 'release-[0-9]+.[0-9]+.[0-9]+*'
+    pull_request:
+
+permissions:
+    contents: read
+
+env:
+    PLAYWRIGHT: 1.56.1
+
+jobs:
+    engine:
+        strategy:
+            fail-fast: false
+            matrix:
+                runner: [ ubuntu-latest, windows-latest, macos-latest ]
+        name: engine (${{ matrix.runner }})
+        runs-on: ${{ matrix.runner }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - name: The engine's tests, on this system's JVM
+              run: ./gradlew :engine:test
+              shell: bash
+
+    # The WebAssembly is the same for every system, and GraalVM makes it on Linux. Made again only when what it is made of
+    # changed: a release takes the one main made.
+    page:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: What the page's compiler is made of
+              id: made
+              env:
+                  SOURCES: ${{ hashFiles('engine/src/main/**', 'engine/build.gradle.kts', 'gradle/libs.versions.toml', 'browser/image.py', 'browser/image/**', 'browser/page/**', 'browser/licences/**', 'LICENSE') }}
+              run: echo "of=page-$SOURCES" >> "$GITHUB_OUTPUT"
+            - uses: actions/cache@v4
+              id: cache
+              with:
+                  path: browser/build/page
+                  key: ${{ steps.made.outputs.of }}
+            - uses: actions/setup-java@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+            # Gradle is stopped first: the image takes 11 GB.
+            - name: Compile the engine to WebAssembly
+              if: steps.cache.outputs.cache-hit != 'true'
+              run: |
+                  ./gradlew :engine:image
+                  ./gradlew --stop
+                  python3 browser/image.py
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: page
+                  path: browser/build/page
+                  if-no-files-found: error
+
+    browsers:
+        needs: page
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { runner: ubuntu-latest, browser: chrome }
+                    - { runner: ubuntu-latest, browser: firefox }
+                    - { runner: windows-latest, browser: msedge }
+                    - { runner: macos-latest, browser: webkit }
+        name: ${{ matrix.browser }} (${{ matrix.runner }})
+        runs-on: ${{ matrix.runner }}
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: page
+                  path: browser/build/page
+            - name: Playwright
+              run: |
+                  npm install --no-save playwright-core@$PLAYWRIGHT
+                  case ${{ matrix.browser }} in firefox|webkit) npx playwright-core install --with-deps ${{ matrix.browser }};; esac
+            - name: The page's compiler checks, completes and describes
+              run: node browser/test.cjs ${{ matrix.browser }}
+
+    # All or nothing: every artifact is built and checked in a local stage before the first byte is uploaded, and the
+    # repository is checked after it, as it refuses a release's second upload.
+    package:
+        needs: page
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: page
+                  path: browser/build/page
+            - name: The publish's checks hold
+              run: python3 scripts/test_publication_check.py
+            - name: Version
+              id: version
+              env:
+                  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+              run: |
+                  VERSION=${TAG#release-}
+                  if [ -z "$VERSION" ]; then VERSION=$(python3 scripts/publication-check.py snapshot gradle.properties https://repo.isycat.com); fi
+                  echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            - name: Build every artifact into the stage, and check that it is whole
+              run: |
+                  ./gradlew "-Pversion=$VERSION" publicationManifest publishAllPublicationsToStageRepository
+                  python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
+                  python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
+            - name: The example page takes the staged package and finds a mistake
+              run: |
+                  ./gradlew -p example page "-Prepository=$GITHUB_WORKSPACE/build/stage" "-Pcompiler=$VERSION"
+                  npm install --no-save playwright-core@$PLAYWRIGHT
+                  node example/test.cjs chrome
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: stage
+                  path: |
+                      build/stage
+                      build/publication-manifest.txt
+                  if-no-files-found: error
+
+    # The one job that is given the repository's token, and only for a push to main or a release tag.
+    publish:
+        needs: [ engine, browsers, package ]
+        if: ${{ github.event_name == 'push' }}
+        runs-on: ubuntu-latest
+        # A release is never cut short. Snapshots go one at a time: while one is published, only the newest waits.
+        concurrency:
+            group: publish-${{ github.ref_type == 'tag' && github.ref_name || 'snapshot' }}
+            cancel-in-progress: false
+        env:
+            REPOSITORY: https://repo.isycat.com
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: stage
+                  path: build
+            - name: Publish the stage, and check the repository serves it
+              env:
+                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+              run: |
+                  python3 scripts/publication-check.py absent build/publication-manifest.txt build/stage "$REPOSITORY"
+                  python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPOSITORY" scripts/allowed-losses.txt
+                  python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPOSITORY"
+                  python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPOSITORY"
+
+    # A push made with the workflow's own token starts no workflow: the next push to main publishes the new number's first snapshot.
+    next:
+        needs: [ package, publish ]
+        if: ${{ github.ref_type == 'tag' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: main
+            - name: Move gradle.properties past the release
+              env:
+                  RELEASED: ${{ needs.package.outputs.version }}
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  for attempt in 1 2 3 4; do
+                    git fetch -q origin main && git reset -q --hard origin/main
+                    python3 scripts/publication-check.py next gradle.properties "$RELEASED"
+                    if git diff --quiet; then exit 0; fi
+                    git commit -qam "chore(version): the next snapshots follow $RELEASED"
+                    if git push -q origin HEAD:main; then exit 0; fi
+                    sleep $((attempt * 5))
+                  done
+                  echo "::error::gradle.properties on main could not be moved past $RELEASED: change version= by hand"
+                  exit 1

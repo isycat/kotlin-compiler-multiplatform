@@ -168,13 +168,6 @@ final class UnmappedJars {
     UnmappedJars(Function1<? super MappedByteBuffer, Unit> unmap) {}
 }
 
-/** IntelliJ's own reader of jars, which the compiler uses for some. */
-@TargetClass(className = "org.jetbrains.kotlin.com.intellij.openapi.vfs.impl.ZipHandlerBase", onlyWith = Web.class)
-final class OpenJar {
-    @Substitute
-    public static GenericZipFile getZipFileWrapper(Path jar) throws IOException { return new WebJar(jar); }
-}
-
 final class WebJar implements GenericZipFile {
     private final FileSystem files;
     private final Map<String, GenericZipEntry> entries = new LinkedHashMap<>();

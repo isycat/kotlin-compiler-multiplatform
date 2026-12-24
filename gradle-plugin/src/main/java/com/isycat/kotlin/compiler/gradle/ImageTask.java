@@ -83,5 +83,13 @@ public abstract class ImageTask extends DefaultTask {
         });
     }
 
+    /** Runs native-image in {@code work}. Its arguments go in a file, as Windows allows a .cmd 8,191 characters. */
+    void nativeImage(Path graalvm, Path work, List<String> arguments, Map<String, String> environment) throws IOException {
+        var lines = new StringBuilder();
+        for (String argument : arguments) lines.append('"').append(argument.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"\n");
+        Path file = Files.writeString(Files.createDirectories(work.resolve("given")).resolve("arguments"), lines);
+        run(graalvm, work, "native-image", List.of("@" + file), environment);
+    }
+
     static void keep(Path from, Path to) throws IOException { Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING); }
 }

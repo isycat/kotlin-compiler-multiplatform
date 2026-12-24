@@ -41,7 +41,7 @@ public abstract class WebImage extends ImageTask {
         List<String> arguments = new ArrayList<>(List.of("--tool:svm-wasm", "-Ob", "-H:+UnlockExperimentalVMOptions", "-H:-AutoRunVM", "-cp", jars(given)));
         arguments.addAll(getArguments().get());
         arguments.addAll(List.of(getMainClass().get(), "-o", name));
-        run(graalvm, work, "native-image", arguments, Map.of("PATH", path));
+        nativeImage(graalvm, work, arguments, Map.of("PATH", path));
 
         String loader = Files.readString(work.resolve(name + ".js"));
         if (!loader.contains(LOADS)) throw new GradleException("GraalVM's loader has changed: see WebImage.LOADS");

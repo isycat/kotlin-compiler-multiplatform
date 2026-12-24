@@ -1,6 +1,5 @@
 plugins {
     base
-    alias(libs.plugins.kotlin.jvm) apply false
 }
 
 /** Every publication, as group:artifact:version: what a publish promises to upload, each or none. */

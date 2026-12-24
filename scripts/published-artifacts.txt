@@ -1,6 +1,5 @@
 # Every artifact a publish uploads, each or none.
-kotlin-compiler-multiplatform-jvm
+kotlin-compiler-multiplatform
+kotlin-compiler-multiplatform-gradle-plugin
+com.isycat.kotlin-compiler-multiplatform.gradle.plugin
 kotlin-compiler-multiplatform-browser
-kotlin-compiler-multiplatform-linux-x64
-kotlin-compiler-multiplatform-windows-x64
-kotlin-compiler-multiplatform-macos-arm64

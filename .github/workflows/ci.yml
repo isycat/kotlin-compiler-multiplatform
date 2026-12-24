@@ -1,6 +1,6 @@
 name: CI
 
-# Builds the compiler for every target and tests it, on every push and pull request. What a push to main or a release tag
+# Builds the packages, then the examples with them for every target, on every push and pull request. What a push to main or a release tag
 # built and tested is then published to https://repo.isycat.com, all or nothing:
 #   - push to main            -> <version= of gradle.properties>-SNAPSHOT, over the last one
 #   - push tag release-<ver>  -> <ver>; gradle.properties on main is then moved past it (the "next" job)
@@ -8,7 +8,8 @@ name: CI
 
 on:
     push:
-        branches: [ main ]
+        # A thread's own branch is built and tested as main is, and not published.
+        branches: [ main, 'rbt/**' ]
         tags:
             - 'release-[0-9]+.[0-9]+.[0-9]+*'
     pull_request:
@@ -20,62 +21,186 @@ env:
     PLAYWRIGHT: 1.56.1
 
 jobs:
-    engine:
+    # The packages every other job builds with, and that are published if all is well.
+    packages:
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - name: The publish's checks hold
+              run: python3 scripts/test_publication_check.py
+            - name: Version
+              id: version
+              env:
+                  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+              run: |
+                  VERSION=${TAG#release-}
+                  if [ -z "$VERSION" ]; then VERSION=$(python3 scripts/publication-check.py snapshot gradle.properties https://repo.isycat.com); fi
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            - name: Build the packages into the stage
+              run: ./gradlew "-Pversion=${{ steps.version.outputs.version }}" publicationManifest publishAllPublicationsToStageRepository
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: packages
+                  path: build/stage
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: manifest
+                  path: build/publication-manifest.txt
+                  if-no-files-found: error
+
+    native:
+        needs: packages
         strategy:
             fail-fast: false
             matrix:
-                runner: [ ubuntu-latest, windows-latest ]
-        name: engine (${{ matrix.runner }})
+                include:
+                    # Linked where glibc is 2.28, so what is made loads on every Linux with that or a newer one.
+                    - { runner: ubuntu-latest, container: 'almalinux:8' }
+                    - { runner: windows-latest, container: '' }
+        name: JVM and native (${{ matrix.runner }})
         runs-on: ${{ matrix.runner }}
+        container: ${{ matrix.container }}
+        env:
+            VERSION: ${{ needs.packages.outputs.version }}
+        defaults:
+            run:
+                shell: bash
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-            - name: The engine's tests, on this system's JVM
-              run: ./gradlew :engine:test
-              shell: bash
-
-    # The WebAssembly is the same for every system, and GraalVM makes it on Linux. Made again only when what it is made of
-    # changed: a release takes the one main made.
-    page:
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - name: What the page's compiler is made of
-              id: made
-              env:
-                  SOURCES: ${{ hashFiles('engine/src/main/**', 'engine/build.gradle.kts', 'gradle/libs.versions.toml', 'browser/image.py', 'browser/image/**', 'browser/page/**', 'browser/licences/**', 'scripts/graalvm.py', 'LICENSE') }}
-              run: echo "of=page-$SOURCES" >> "$GITHUB_OUTPUT"
-            - uses: actions/cache@v4
-              id: cache
-              with:
-                  path: browser/build/page
-                  key: ${{ steps.made.outputs.of }}
-            - uses: actions/setup-java@v4
-              if: steps.cache.outputs.cache-hit != 'true'
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-              if: steps.cache.outputs.cache-hit != 'true'
-            # Gradle is stopped first: the image takes 11 GB.
-            - name: Compile the engine to WebAssembly
-              if: steps.cache.outputs.cache-hit != 'true'
+            - name: What an image of almalinux lacks
+              if: matrix.container != ''
               run: |
-                  ./gradlew :engine:image
+                  dnf install -y -q gcc zlib-devel git tar gzip unzip findutils diffutils python3.12 java-21-openjdk-devel
+                  echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk" >> "$GITHUB_ENV"
+                  ln -s "$(command -v python3.12)" /usr/local/bin/python
+            - uses: actions/checkout@v4
+            - uses: actions/setup-python@v5
+              if: matrix.container == ''
+              with:
+                  python-version: '3.13'
+            - uses: actions/setup-java@v4
+              if: matrix.container == ''
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: packages
+                  path: build/stage
+            - name: The program is the same with JetBrains' compiler and with ours, one line apart
+              run: python scripts/one-line.py build/stage "$VERSION"
+            - name: The answers' tests, on this system's JVM
+              run: ./gradlew -p examples/answers test installDist "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+            # Gradle is stopped before each: an image takes 7 GB.
+            - name: The program with modules and Java sources, native, makes what it makes on a JVM
+              run: |
+                  ./gradlew -p examples/modules installDist "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
                   ./gradlew --stop
-                  python3 browser/image.py
+                  ./gradlew -p examples/modules nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  examples/modules/build/install/modules/bin/modules > jvm.txt
+                  examples/modules/build/nativeImage/modules > native.txt
+                  diff --strip-trailing-cr jvm.txt native.txt
+            - name: The answers' native library answers as on a JVM
+              run: |
+                  ./gradlew --stop
+                  ./gradlew -p examples/answers nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  python examples/answers/native-test.py --glibc
+
+    # Both on one Mac, and no publish waits for it: GitHub's Macs are few, and can take an hour to come. A release is tagged on
+    # a commit of main that passed here.
+    mac:
+        needs: [ packages, web ]
+        name: JVM, native and webkit (macos-latest)
+        runs-on: macos-latest
+        env:
+            VERSION: ${{ needs.packages.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.13'
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: packages
+                  path: build/stage
+            - name: The program is the same with JetBrains' compiler and with ours, one line apart
+              run: python scripts/one-line.py build/stage "$VERSION"
+            - name: The answers' tests, on this system's JVM
+              run: ./gradlew -p examples/answers test installDist "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+            # Gradle is stopped before each: an image takes 7 GB.
+            - name: The program with modules and Java sources, native, makes what it makes on a JVM
+              run: |
+                  ./gradlew -p examples/modules installDist "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  ./gradlew --stop
+                  ./gradlew -p examples/modules nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  examples/modules/build/install/modules/bin/modules > jvm.txt
+                  examples/modules/build/nativeImage/modules > native.txt
+                  diff --strip-trailing-cr jvm.txt native.txt
+            - name: The answers' native library answers as on a JVM
+              run: |
+                  ./gradlew --stop
+                  ./gradlew -p examples/answers nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  python examples/answers/native-test.py --glibc
+            - uses: actions/download-artifact@v4
+              with:
+                  name: page
+                  path: examples/answers/build/page
+            - name: The page's compiler checks, completes and describes
+              run: |
+                  npm install --no-save playwright-core@$PLAYWRIGHT
+                  npx playwright-core install webkit
+                  node examples/answers/page-test.cjs webkit
+
+    # WebAssembly is the same for every system.
+    web:
+        needs: packages
+        runs-on: ubuntu-latest
+        env:
+            VERSION: ${{ needs.packages.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  name: packages
+                  path: build/stage
+            - name: The program with modules and Java sources, in a page, makes what it makes on a JVM
+              run: |
+                  ./gradlew -p examples/modules installDist "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  ./gradlew --stop
+                  ./gradlew -p examples/modules webImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  ./gradlew --stop
+                  npm install --no-save playwright-core@$PLAYWRIGHT
+                  examples/modules/build/install/modules/bin/modules > jvm.txt
+                  node examples/modules/web-test.cjs chrome > web.txt
+                  diff jvm.txt web.txt
+            - name: Compile the answers' page
+              run: ./gradlew -p examples/answers page "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
             - uses: actions/upload-artifact@v4
               with:
                   name: page
-                  path: browser/build/page
+                  path: examples/answers/build/page
                   if-no-files-found: error
 
     browsers:
-        needs: page
+        needs: web
         strategy:
             fail-fast: false
             matrix:
@@ -93,175 +218,21 @@ jobs:
             - uses: actions/download-artifact@v4
               with:
                   name: page
-                  path: browser/build/page
+                  path: examples/answers/build/page
             - name: Playwright
               run: |
                   npm install --no-save playwright-core@$PLAYWRIGHT
                   case ${{ matrix.browser }} in firefox) npx playwright-core install firefox;; esac
             - name: The page's compiler checks, completes and describes
-              run: node browser/test.cjs ${{ matrix.browser }}
-
-    # Both on one Mac, and no publish waits for it: GitHub's Macs are few, and can take an hour to come. A release is tagged on
-    # a commit of main that passed here.
-    mac:
-        needs: page
-        name: engine and webkit (macos-latest)
-        runs-on: macos-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-            - name: The engine's tests, on this system's JVM
-              run: ./gradlew :engine:test
-            - uses: actions/download-artifact@v4
-              with:
-                  name: page
-                  path: browser/build/page
-            - name: The page's compiler checks, completes and describes
-              run: |
-                  npm install --no-save playwright-core@$PLAYWRIGHT
-                  npx playwright-core install webkit
-                  node browser/test.cjs webkit
-
-    # The native libraries are made again only when what they are made of changed. This job takes the built ones from the cache on
-    # Linux, so an unchanged library waits for no runner of its system.
-    natives-cached:
-        runs-on: ubuntu-latest
-        outputs:
-            key: ${{ steps.made.outputs.of }}
-            missing: ${{ steps.missing.outputs.missing }}
-        steps:
-            - uses: actions/checkout@v4
-            - name: What the libraries are made of
-              id: made
-              env:
-                  SOURCES: ${{ hashFiles('engine/src/main/**', 'engine/build.gradle.kts', 'gradle/libs.versions.toml', 'native/*.py', 'native/image/**', 'browser/image/reachability-metadata.json', 'browser/licences/**', 'scripts/graalvm.py', 'LICENSE') }}
-              run: echo "of=$SOURCES" >> "$GITHUB_OUTPUT"
-            - uses: actions/cache/restore@v4
-              id: linux
-              with:
-                  path: native/build/library
-                  key: linux-x64-${{ steps.made.outputs.of }}
-                  enableCrossOsArchive: true
-                  lookup-only: true
-            - uses: actions/cache/restore@v4
-              id: windows
-              with:
-                  path: native/build/library
-                  key: windows-x64-${{ steps.made.outputs.of }}
-                  enableCrossOsArchive: true
-                  lookup-only: true
-            - uses: actions/cache/restore@v4
-              id: macos
-              with:
-                  path: native/build/library
-                  key: macos-arm64-${{ steps.made.outputs.of }}
-                  enableCrossOsArchive: true
-                  lookup-only: true
-            - name: The systems whose library is still to be made
-              id: missing
-              env:
-                  LINUX: ${{ steps.linux.outputs.cache-hit }}
-                  WINDOWS: ${{ steps.windows.outputs.cache-hit }}
-                  MACOS: ${{ steps.macos.outputs.cache-hit }}
-              run: |
-                  python3 - <<'PY' >> "$GITHUB_OUTPUT"
-                  import json, os
-                  # Linux's is linked where glibc is 2.28, so it loads on every Linux with that or a newer one.
-                  systems = [("LINUX", "linux-x64", "ubuntu-latest", "almalinux:8"), ("WINDOWS", "windows-x64", "windows-latest", ""), ("MACOS", "macos-arm64", "macos-latest", "")]
-                  print("missing=" + json.dumps([{"target": target, "runner": runner, "container": container}
-                                                 for name, target, runner, container in systems if os.environ[name] != "true"]))
-                  PY
-
-    # What the compiler does most, recorded on Linux for every system's library.
-    profile:
-        needs: natives-cached
-        if: needs.natives-cached.outputs.missing != '[]'
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/cache@v4
-              id: cache
-              with:
-                  path: native/build/profile
-                  key: profile-${{ needs.natives-cached.outputs.key }}
-            - uses: actions/setup-java@v4
-              if: steps.cache.outputs.cache-hit != 'true'
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-              if: steps.cache.outputs.cache-hit != 'true'
-            - name: Record the profile
-              if: steps.cache.outputs.cache-hit != 'true'
-              run: |
-                  ./gradlew :engine:image
-                  ./gradlew --stop
-                  python3 native/image.py profile
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: profile
-                  path: native/build/profile
-                  if-no-files-found: error
-
-    native:
-        needs: [ natives-cached, profile ]
-        strategy:
-            fail-fast: false
-            matrix:
-                include: ${{ fromJSON(needs.natives-cached.outputs.missing) }}
-        name: library (${{ matrix.target }})
-        runs-on: ${{ matrix.runner }}
-        container: ${{ matrix.container }}
-        defaults:
-            run:
-                shell: bash
-        steps:
-            # zstd: a cache saved without it is not found by a job that has it.
-            - name: What an image of almalinux lacks
-              if: matrix.container != ''
-              run: |
-                  dnf install -y -q gcc zlib-devel git tar gzip unzip zstd findutils python3.12
-                  ln -s "$(command -v python3.12)" /usr/local/bin/python
-            - uses: actions/checkout@v4
-            - uses: actions/setup-python@v5
-              if: matrix.container == ''
-              with:
-                  python-version: '3.13'
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-            - uses: actions/download-artifact@v4
-              with:
-                  name: profile
-                  path: native/build/profile
-            - name: Compile the engine to a library
-              run: |
-                  ./gradlew :engine:image
-                  ./gradlew --stop
-                  python native/image.py
-            - name: Its every answer is the engine's on a JVM
-              run: python native/test.py --glibc
-            - uses: actions/cache/save@v4
-              with:
-                  path: native/build/library
-                  key: ${{ matrix.target }}-${{ needs.natives-cached.outputs.key }}
-                  enableCrossOsArchive: true
+              run: node examples/answers/page-test.cjs ${{ matrix.browser }}
 
     # All or nothing: every artifact is built and checked in a local stage before the first byte is uploaded, and the
     # repository is checked after it, as it refuses a release's second upload.
     package:
-        needs: [ page, natives-cached, native ]
-        # native is skipped where every library was cached.
-        if: ${{ !cancelled() && needs.page.result == 'success' && needs.natives-cached.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped' && needs.natives-cached.outputs.missing == '[]') }}
+        needs: [ packages, web ]
         runs-on: ubuntu-latest
-        outputs:
-            version: ${{ steps.version.outputs.version }}
+        env:
+            VERSION: ${{ needs.packages.outputs.version }}
         steps:
             - uses: actions/checkout@v4
             - uses: actions/setup-java@v4
@@ -271,54 +242,22 @@ jobs:
             - uses: gradle/actions/setup-gradle@v4
             - uses: actions/download-artifact@v4
               with:
+                  name: packages
+                  path: build/stage
+            - uses: actions/download-artifact@v4
+              with:
+                  name: manifest
+                  path: build
+            - uses: actions/download-artifact@v4
+              with:
                   name: page
-                  path: browser/build/page
-            - uses: actions/cache/restore@v4
-              with:
-                  path: native/build/library
-                  key: linux-x64-${{ needs.natives-cached.outputs.key }}
-                  enableCrossOsArchive: true
-                  fail-on-cache-miss: true
-            - name: Linux's library works on another Linux than the one that made it
+                  path: page
+            - name: Pack the page beside the packages, and check that the stage is whole
               run: |
-                  ./gradlew :engine:image
-                  python3 native/test.py --glibc
-            - run: mkdir -p natives && mv native/build/library natives/linux-x64
-            - uses: actions/cache/restore@v4
-              with:
-                  path: native/build/library
-                  key: windows-x64-${{ needs.natives-cached.outputs.key }}
-                  enableCrossOsArchive: true
-                  fail-on-cache-miss: true
-            - run: mkdir -p natives && mv native/build/library natives/windows-x64
-            - uses: actions/cache/restore@v4
-              with:
-                  path: native/build/library
-                  key: macos-arm64-${{ needs.natives-cached.outputs.key }}
-                  enableCrossOsArchive: true
-                  fail-on-cache-miss: true
-            - run: mkdir -p natives && mv native/build/library natives/macos-arm64
-            - name: The publish's checks hold
-              run: python3 scripts/test_publication_check.py
-            - name: Version
-              id: version
-              env:
-                  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-              run: |
-                  VERSION=${TAG#release-}
-                  if [ -z "$VERSION" ]; then VERSION=$(python3 scripts/publication-check.py snapshot gradle.properties https://repo.isycat.com); fi
-                  echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-            - name: Build every artifact into the stage, and check that it is whole
-              run: |
-                  ./gradlew "-Pversion=$VERSION" -Pnatives=natives publicationManifest publishAllPublicationsToStageRepository
+                  ./gradlew -p examples/answers publish "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION" "-Ppage=$PWD/page"
+                  echo "com.isycat:kotlin-compiler-multiplatform-browser:$VERSION" >> build/publication-manifest.txt
                   python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
                   python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
-            - name: The example page takes the staged package and finds a mistake
-              run: |
-                  ./gradlew -p example page "-Prepository=$GITHUB_WORKSPACE/build/stage" "-Pcompiler=$VERSION"
-                  npm install --no-save playwright-core@$PLAYWRIGHT
-                  node example/test.cjs chrome
             - uses: actions/upload-artifact@v4
               with:
                   name: stage
@@ -329,8 +268,8 @@ jobs:
 
     # The one job that is given the repository's token, and only for a push to main or a release tag.
     publish:
-        needs: [ engine, browsers, package ]
-        if: ${{ !cancelled() && github.event_name == 'push' && needs.engine.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
+        needs: [ native, web, browsers, package ]
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
         runs-on: ubuntu-latest
         # A release is never cut short. Snapshots go one at a time: while one is published, only the newest waits.
         concurrency:
@@ -355,7 +294,7 @@ jobs:
 
     # A push made with the workflow's own token starts no workflow: the next push to main publishes the new number's first snapshot.
     next:
-        needs: [ package, publish ]
+        needs: [ packages, publish ]
         if: ${{ !cancelled() && github.ref_type == 'tag' && needs.publish.result == 'success' }}
         runs-on: ubuntu-latest
         permissions:
@@ -366,7 +305,7 @@ jobs:
                   ref: main
             - name: Move gradle.properties past the release
               env:
-                  RELEASED: ${{ needs.package.outputs.version }}
+                  RELEASED: ${{ needs.packages.outputs.version }}
               run: |
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

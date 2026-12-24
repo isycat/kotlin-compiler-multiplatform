@@ -279,6 +279,10 @@ jobs:
                   key: linux-x64-${{ needs.natives-cached.outputs.key }}
                   enableCrossOsArchive: true
                   fail-on-cache-miss: true
+            - name: Linux's library works on another Linux than the one that made it
+              run: |
+                  ./gradlew :engine:image
+                  python3 native/test.py --glibc
             - run: mkdir -p natives && mv native/build/library natives/linux-x64
             - uses: actions/cache/restore@v4
               with:

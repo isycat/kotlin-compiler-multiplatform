@@ -1,6 +1,11 @@
-"""Compares the library in native/build/library with the engine on a JVM: `python native/test.py`. Every answer must be the same."""
+"""Compares the library in native/build/library with the engine on a JVM: `python native/test.py`. Every answer must be the same.
+
+The JDK whose classes the code uses is JAVA_HOME's, and the one that compiled the library is out of reach meanwhile, as on
+every other machine."""
+import contextlib
 import ctypes
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -58,9 +63,25 @@ def in_library(arguments, requests):
     return answers
 
 
+@contextlib.contextmanager
+def without_the_compiling_jdk():
+    modules = graal / "lib/modules"
+    away = modules.rename(modules.with_name("modules.away"))
+    try:
+        yield
+    finally:
+        away.rename(modules)
+
+
+jdk = Path(os.environ["JAVA_HOME"])
+assert jdk.resolve() != graal.resolve(), "JAVA_HOME must be another JDK than GraalVM"
+# A class that GraalVM's JDK has and Java 21 has not: an answer that knows it was read from the wrong JDK.
+newer = json.dumps(["check", [["Newer.kt", "val newer = java.lang.IO::class"]]])
 failed = False
-for arguments, requests in (([str(engine / "stdlib.klib")], cases.WEB), (cases.jvm(engine, graal), cases.requests())):
-    expected, answers = on_jvm(arguments, requests), in_library(arguments, requests)
+for arguments, requests in (([str(engine / "stdlib.klib")], cases.WEB), (cases.jvm(engine, jdk), [*cases.requests(), newer])):
+    expected = on_jvm(arguments, requests)
+    with without_the_compiling_jdk():
+        answers = in_library(arguments, requests)
     assert len(expected) == len(requests)
     # A failure's name is an answer too, and the same on both: none may be one.
     for request, wanted, answer in zip(requests, expected, answers):

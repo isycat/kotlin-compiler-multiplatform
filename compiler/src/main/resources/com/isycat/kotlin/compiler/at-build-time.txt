@@ -83,3 +83,4 @@ org.jetbrains.kotlin.psi.impl.KotlinElementTypeProviderImpl
 org.jetbrains.kotlin.psi.impl.KotlinElementTypeProviderImpl$kdocMarkdownLinkType$1
 org.jetbrains.kotlin.psi.impl.KotlinElementTypeProviderImpl$kdocType$1
 org.jetbrains.kotlin.psi.stubs.elements
+org.jetbrains.kotlin.utils.DummyDelegate

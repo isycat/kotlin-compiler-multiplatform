@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,25 +44,30 @@ final class CompilerFeature implements Feature {
     @Override
     public void beforeAnalysis(BeforeAnalysisAccess access) {
         Map<String, ClassNode> classes = new HashMap<>();
+        Set<String> plugins = new TreeSet<>();
         for (Path entry : access.getApplicationClassPath()) {
             if (!entry.toString().endsWith(".jar")) continue;
             try (var jar = new JarFile(entry.toFile())) {
-                if (jar.getEntry(KOTLIN + "cli/common/CLICompiler.class") == null) continue;
-                for (var file : jar.stream().filter(it -> it.getName().endsWith(".class") && it.getName().startsWith(KOTLIN)).toList()) {
+                for (var file : jar.stream().filter(it -> it.getName().endsWith(".class") && !it.getName().startsWith("META-INF/")).toList()) {
                     var read = new ClassNode();
                     new ClassReader(jar.getInputStream(file).readAllBytes()).accept(read, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                     classes.put(read.name, read);
+                }
+                // The compiler makes a plugin's classes by the names its jar lists (kotlinc -Xplugin).
+                for (var file : jar.stream().filter(it -> it.getName().startsWith("META-INF/services/org.jetbrains.kotlin.compiler.plugin.")).toList()) {
+                    new String(jar.getInputStream(file).readAllBytes(), StandardCharsets.UTF_8).lines()
+                        .map(line -> line.replaceFirst("#.*", "").strip().replace('.', '/')).filter(line -> !line.isEmpty()).forEach(plugins::add);
                 }
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
         }
-        if (classes.isEmpty()) throw new IllegalStateException("The Kotlin compiler is not in a jar on the image's class path");
-        read(access, classes);
+        if (!classes.containsKey(KOTLIN + "cli/common/CLICompiler")) throw new IllegalStateException("The Kotlin compiler is not in a jar on the image's class path");
+        read(access, classes, plugins);
     }
 
-    private static void read(BeforeAnalysisAccess access, Map<String, ClassNode> classes) {
-        Set<String> made = new TreeSet<>(), arrays = new TreeSet<>();
+    private static void read(BeforeAnalysisAccess access, Map<String, ClassNode> classes, Set<String> plugins) {
+        Set<String> made = new TreeSet<>(plugins), arrays = new TreeSet<>();
         Map<String, Set<String>> fields = new TreeMap<>();
         for (var read : classes.values()) {
             if (isService(read.visibleAnnotations) || isService(read.invisibleAnnotations)) made.add(read.name);
@@ -69,15 +75,20 @@ final class CompilerFeature implements Feature {
             boolean environment = read.name.startsWith(KOTLIN + "cli/") || read.name.startsWith(INTELLIJ + "core/") || read.name.startsWith(INTELLIJ + "mock/");
             for (var method : read.methods) {
                 Set<String> named = new HashSet<>(), texts = new HashSet<>();
-                boolean looksUp = false;
+                boolean looksUp = false, extendable = false;
                 for (var instruction : method.instructions) {
                     if (instruction instanceof LdcInsnNode constant) {
                         if (constant.cst instanceof Type of && of.getSort() == Type.OBJECT) named.add(of.getInternalName());
                         if (constant.cst instanceof String text) texts.add(text);
                     }
-                    if (instruction instanceof MethodInsnNode call) looksUp |= LOOK_UPS.contains(call.name);
+                    if (instruction instanceof MethodInsnNode call) {
+                        looksUp |= LOOK_UPS.contains(call.name);
+                        extendable |= call.name.equals("registerExtensionPoint") || call.name.equals("<init>") && call.owner.equals(KOTLIN + "extensions/ProjectExtensionDescriptor");
+                    }
                 }
                 if (environment) made.addAll(named);
+                // An extension point keeps what plugins add to it in an array of its class.
+                if (extendable) arrays.addAll(named);
                 if (!looksUp) continue;
                 named.add(read.name);
                 for (String of : named) {

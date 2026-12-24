@@ -1,5 +1,6 @@
 package com.isycat.kotlin.compiler;
 
+import com.oracle.svm.core.annotate.Alias;
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
 import java.lang.invoke.VarHandle;
@@ -24,6 +25,15 @@ final class NoDebugger {
 
     @Substitute
     static boolean isAttached() { return false; }
+}
+
+/** The compiler times its phases by the thread's own time where it is asked to (-Xdetailed-perf), which a page can't tell. */
+@TargetClass(className = "org.jetbrains.kotlin.util.PerformanceManager", onlyWith = Web.class)
+final class NoThreadTimes {
+    @Alias private Thread thread;
+
+    @Substitute
+    public void initializeCurrentThread() { thread = Thread.currentThread(); }
 }
 
 // Comparing and setting a double or a float through a VarHandle fails the build; nothing here does it.

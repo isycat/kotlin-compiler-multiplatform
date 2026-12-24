@@ -10,7 +10,10 @@ import java.util.Map;
 import org.gradle.api.GradleException;
 import org.gradle.work.DisableCachingByDefault;
 
-/** WebAssembly and the script that loads it, for a web page or its worker. Needs 11 GB of free memory. */
+/**
+ * WebAssembly and the script that loads it, for a web page or its worker, which starts the program by
+ * `GraalVM.run([arguments], new GraalVM.Config())`. Needs 11 GB of free memory.
+ */
 @DisableCachingByDefault(because = "The image is as large as what a cache would save")
 public abstract class WebImage extends ImageTask {
     /** GraalVM's loader reads the whole module before compiling it. A page may give it one that was compiled as it downloaded. */
@@ -35,7 +38,7 @@ public abstract class WebImage extends ImageTask {
         try (var copies = Files.list(jars)) { given = copies.sorted().map(Path::toFile).toList(); }
 
         String name = getImageName().get();
-        List<String> arguments = new ArrayList<>(List.of("--tool:svm-wasm", "-Ob", "-cp", jars(given)));
+        List<String> arguments = new ArrayList<>(List.of("--tool:svm-wasm", "-Ob", "-H:+UnlockExperimentalVMOptions", "-H:-AutoRunVM", "-cp", jars(given)));
         arguments.addAll(getArguments().get());
         arguments.addAll(List.of(getMainClass().get(), "-o", name));
         run(graalvm, work, "native-image", arguments, Map.of("PATH", path));

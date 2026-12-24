@@ -11,6 +11,8 @@
 {"type": "java.lang.Comparable"},
 {"type": "java.lang.Double"},
 {"type": "java.lang.Enum"},
+{"type": "java.util.ResourceBundle"},
+{"type": "sun.security.provider.SHA2$SHA256", "methods": [{"name": "<init>", "parameterTypes": []}]},
 {"type": "java.lang.Float"},
 {"type": "java.lang.Integer"},
 {"type": "java.lang.Iterable"},
@@ -75,7 +77,7 @@
 {"type": "org.jetbrains.kotlin.KtNodeTypes", "allDeclaredFields": true},
 {"type": "org.jetbrains.kotlin.cli.common.ModuleVisibilityHelperImpl"},
 {"type": "org.jetbrains.kotlin.cli.common.arguments.Freezable"},
-{"type": "org.jetbrains.kotlin.com.intellij.AbstractBundle", "methods": [{"name": "getLazyMessage", "parameterTypes": ["java.lang.String", "java.lang.Object[]"]}]},
+{"type": "org.jetbrains.kotlin.com.intellij.AbstractBundle", "methods": [{"name": "getLazyMessage", "parameterTypes": ["java.lang.String", "java.lang.Object[]"]}, {"name": "getMessage", "parameterTypes": ["java.lang.String", "java.lang.Object[]"]}]},
 {"type": "org.jetbrains.kotlin.com.intellij.DynamicBundle", "methods": [{"name": "<init>", "parameterTypes": ["java.lang.Class", "java.lang.String"]}]},
 {"type": "org.jetbrains.kotlin.com.intellij.codeInsight.ContainerProvider"},
 {"type": "org.jetbrains.kotlin.com.intellij.codeInsight.multiverse.CodeInsightContextProvider"},
@@ -127,6 +129,8 @@
 {"glob": "kotlin/kotlin.kotlin_builtins"},
 {"glob": "kotlin/ranges/ranges.kotlin_builtins"},
 {"glob": "kotlin/reflect/reflect.kotlin_builtins"},
+{"glob": "kotlin/script/experimental/templates/**"},
+{"glob": "messages/**"},
 {"glob": "misc/registry.override.properties"},
 {"glob": "misc/registry.properties"}
 ]

@@ -55,7 +55,11 @@ public abstract class ImageTask extends DefaultTask {
         Files.createDirectories(output);
         Files.createDirectories(work);
         Path archive = tools().archive(Tools.GRAALVM);
-        image(Tools.MAC ? archive.resolve("Contents/Home") : archive, work, output);
+        Path graalvm = Tools.MAC ? archive.resolve("Contents/Home") : archive;
+        image(graalvm, work, output);
+        // An image holds parts of GraalVM, whose terms go with it.
+        Path terms = Files.createDirectories(output.resolve("licences/graalvm"));
+        for (String name : List.of("LICENSE.txt", "license-information-user-manual.zip")) keep(graalvm.resolve(name), terms.resolve(name));
         getFiles().delete(it -> it.delete(work));
     }
 

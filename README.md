@@ -71,4 +71,5 @@ that version.
 ## Licences
 
 This repository's code is under the [AGPL 3.0](LICENSE). Kotlin's compiler is under the Apache License 2.0. An image also holds
-parts of GraalVM, whose terms let what it makes be given away free of charge: each task puts them beside what it made.
+parts of GraalVM, whose terms let what it makes be given away free of charge: each task puts them beside what it made. One for a
+page also holds jzlib, under a BSD licence.

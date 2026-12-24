@@ -8,7 +8,8 @@ name: CI
 
 on:
     push:
-        branches: [ main ]
+        # A thread's own branch is built and tested as main is, and not published.
+        branches: [ main, 'rbt/**' ]
         tags:
             - 'release-[0-9]+.[0-9]+.[0-9]+*'
     pull_request:
@@ -266,7 +267,7 @@ jobs:
     # The one job that is given the repository's token, and only for a push to main or a release tag.
     publish:
         needs: [ native, web, browsers, package ]
-        if: ${{ !cancelled() && github.event_name == 'push' && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && needs.native.result == 'success' && needs.web.result == 'success' && needs.browsers.result == 'success' && needs.package.result == 'success' }}
         runs-on: ubuntu-latest
         # A release is never cut short. Snapshots go one at a time: while one is published, only the newest waits.
         concurrency:

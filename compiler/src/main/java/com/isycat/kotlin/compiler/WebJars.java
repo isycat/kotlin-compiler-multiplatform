@@ -1,21 +1,32 @@
 package com.isycat.kotlin.compiler;
 
 import com.jcraft.jzlib.JZlib;
+import com.oracle.svm.core.annotate.Alias;
 import com.oracle.svm.core.annotate.Inject;
 import com.oracle.svm.core.annotate.RecomputeFieldValue;
 import com.oracle.svm.core.annotate.Substitute;
 import com.oracle.svm.core.annotate.TargetClass;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.DataFormatException;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+import org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystem;
+import org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarHandler;
+import org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarVirtualFile;
+import org.jetbrains.kotlin.cli.jvm.compiler.jarfs.ZipEntryDescription;
+import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.impl.GenericZipFile;
 
 // Jars and klibs in a page. GraalVM's class library there has neither an inflater, nor files read at any place in them other than
@@ -102,17 +113,62 @@ final class WebInflater {
     public void end() { given = null; }
 }
 
-/** The compiler has a second reader of jars, for where memory can't be mapped to a file. */
-@TargetClass(className = "org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystem", innerClass = "Companion", onlyWith = Web.class)
-final class NoMappedJars {
+/** The compiler's reader of jars maps them to memory, and its jars' files are made of what it finds there: here of {@link WebJar}'s. */
+@TargetClass(className = "org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarHandler", onlyWith = Web.class)
+final class UnmappedJar {
+    @Alias private final FastJarFileSystem fileSystem;
+    @Alias private final File file;
+    @Alias private final VirtualFile myRoot;
+    @Alias private final byte[] cachedManifest;
+    @Inject private final WebJar jar;
+
     @Substitute
-    public UnmappedJars createIfUnmappingPossible() { return null; }
+    UnmappedJar(FastJarFileSystem system, String path) throws IOException {
+        var handler = (FastJarHandler) (Object) this;
+        fileSystem = system;
+        file = new File(path);
+        cachedManifest = null;
+        jar = new WebJar(file.toPath());
+        var root = new FastJarVirtualFile(handler, "", -1, null, null);
+        myRoot = root;
+        Map<String, FastJarVirtualFile> directories = new HashMap<>();
+        directories.put("", root);
+        for (var entry : jar.getEntries()) {
+            String name = entry.getName();
+            if (entry.isDirectory()) {
+                getOrCreateDirectory(name.substring(0, name.length() - 1), directories);
+                continue;
+            }
+            int slash = name.lastIndexOf('/');
+            new FastJarVirtualFile(handler, name.substring(slash + 1), entry.getSize(), getOrCreateDirectory(name.substring(0, Math.max(slash, 0)), directories),
+                new ZipEntryDescription(name, entry.getSize(), entry.getSize(), 0, ZipEntryDescription.CompressionKind.PLAIN, name.length()));
+        }
+        for (var directory : directories.values()) directory.initChildrenArrayFromList();
+    }
+
+    @Alias
+    private native FastJarVirtualFile getOrCreateDirectory(CharSequence name, Map<String, FastJarVirtualFile> directories);
+
+    @Substitute
+    public byte[] contentsToByteArray(ZipEntryDescription entry) throws IOException {
+        try (var from = jar.getEntry(entry.getRelativePath().toString()).getInputStream()) { return from.readAllBytes(); }
+    }
+}
+
+/** The compiler asks whether it can unmap a jar, and where not, warns that it will be slower. */
+@TargetClass(className = "org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystem", innerClass = "Companion", onlyWith = Web.class)
+final class NothingMapped {
+    @Substitute
+    public FastJarFileSystem createIfUnmappingPossible() { return (FastJarFileSystem) (Object) new UnmappedJars(null); }
 }
 
 @TargetClass(className = "org.jetbrains.kotlin.cli.jvm.compiler.jarfs.FastJarFileSystem", onlyWith = Web.class)
-final class UnmappedJars {}
+final class UnmappedJars {
+    @Alias
+    UnmappedJars(Function1<? super MappedByteBuffer, Unit> unmap) {}
+}
 
-/** And that one asks for a jar here. */
+/** IntelliJ's own reader of jars, which the compiler uses for some. */
 @TargetClass(className = "org.jetbrains.kotlin.com.intellij.openapi.vfs.impl.ZipHandlerBase", onlyWith = Web.class)
 final class OpenJar {
     @Substitute

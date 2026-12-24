@@ -43,8 +43,9 @@ record Tools(Path directory, ExecOperations processes) {
             if (Files.exists(home)) return home;
             Path unpacked = Files.createTempDirectory(directory, tool.name), archive = unpacked.resolve("archive");
             download(tool.url + name, digest, archive);
-            // Windows has a tar too, which unpacks zips.
-            processes.exec(it -> it.commandLine("tar", "-xf", archive.toString(), "-C", unpacked.toString()));
+            // Windows' own unpacks zips too; another on the path may take a drive's letter for a computer's name.
+            String tar = WINDOWS ? System.getenv("SystemRoot") + "\\System32\\tar.exe" : "tar";
+            processes.exec(it -> it.commandLine(tar, "-xf", archive.toString(), "-C", unpacked.toString()));
             Files.delete(archive);
             Path only;
             try (var held = Files.list(unpacked)) { only = held.findFirst().orElseThrow(); }

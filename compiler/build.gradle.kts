@@ -10,6 +10,7 @@ java {
 dependencies {
     // Kotlin's compiler as JetBrains publishes it. This module's own classes are GraalVM's, read as an image is built.
     api(libs.kotlin.compiler)
+    compileOnly(libs.kotlin.stdlib)
     compileOnly(libs.graalvm.nativeimage)
     // Unpacks jars and klibs in a page (WebJars.java).
     implementation(libs.jzlib)

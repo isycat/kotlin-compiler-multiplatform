@@ -49,7 +49,7 @@ The page's compiler reads code for a web page.
 ## In a native program
 
 A package is a zip with the library (`kotlin-compiler.dll`, `.so` or `.dylib`, 85 MB, 33 MB zipped), its header and
-`graal_isolate.h`. Linux's needs glibc 2.28 or newer.
+`graal_isolate.h`. Linux's needs glibc 2.17 or newer.
 
 ```c
 graal_isolate_t *isolate; graal_isolatethread_t *thread;

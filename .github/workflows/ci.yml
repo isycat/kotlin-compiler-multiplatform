@@ -220,10 +220,11 @@ jobs:
             run:
                 shell: bash
         steps:
+            # zstd: a cache saved without it is not found by a job that has it.
             - name: What an image of almalinux lacks
               if: matrix.container != ''
               run: |
-                  dnf install -y -q gcc zlib-devel git tar gzip unzip findutils python3.12
+                  dnf install -y -q gcc zlib-devel git tar gzip unzip zstd findutils python3.12
                   ln -s "$(command -v python3.12)" /usr/local/bin/python
             - uses: actions/checkout@v4
             - uses: actions/setup-python@v5

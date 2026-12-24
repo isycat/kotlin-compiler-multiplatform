@@ -41,7 +41,8 @@ for directory in ("classes", "read"):
 jars = sorted(engine.glob("*.jar"))
 classpath = os.pathsep.join(map(str, (work / "classes", *jars)))
 run("javac", "-proc:none", "-d", work / "classes", "--add-modules", "org.graalvm.nativeimage", "-cp", classpath, *sorted((image / "com").rglob("*.java")))
-run("java", image / "Reflection.java", work / "read/reachability-metadata.json", next(jar for jar in jars if jar.name.startswith("kotlin-compiler-embeddable-")))
+run("java", image / "Reflection.java", work / "read/reachability-metadata.json", next(jar for jar in jars if jar.name.startswith("kotlin-compiler-embeddable-")),
+    *(jar for jar in jars if not jar.name.startswith("kotlin-compiler-embeddable-")))
 # The reflection an agent saw, over a web page's code and over a JVM's, and what is read from the compiler's own code.
 metadata = ",".join(map(str, (here.parent / "browser/image", image, work / "read")))
 options = ["-march=compatibility", "-cp", classpath, "-H:+UnlockExperimentalVMOptions", "-H:+AllowJRTFileSystem", f"-H:ConfigurationFileDirectories={metadata}"]

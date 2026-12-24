@@ -318,6 +318,9 @@
     },
     {
       "glob": "kotlin/reflect/reflect.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/script/experimental/templates/ScriptWithArgs.class"
     }
   ]
 }

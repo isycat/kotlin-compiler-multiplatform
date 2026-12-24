@@ -37,3 +37,53 @@ WEB = [json.dumps(request) for request in [
     ["complete", [["Main.kt", "val all = listOf(1).fi"]], 0, 20, 22],
     ["describe", [["Main.kt", "val all = listOf(1)"]], 0, 11],
 ]]
+
+
+def plugins(engine, jdk):
+    """The arguments of a session with every compiler plugin that is on hand, named as a build names them."""
+    libraries = os.pathsep.join(str(jar) for name in ("kotlin-stdlib-2", "kotlinx-serialization-") for jar in sorted(engine.glob(name + "*.jar")))
+    named = ",".join(str(jar) for jar in sorted(engine.glob("kotlin-*-compiler-*embeddable-*.jar")))
+    return ["-jdk", str(jdk), "-classpath", libraries, "-Xplugin=" + named,
+            "-P", "plugin:org.jetbrains.kotlin.samWithReceiver:annotation=p.Receiver",
+            "-P", "plugin:org.jetbrains.kotlin.assignment:annotation=p.Assigned"]
+
+
+# Code that means what it does by the plugins alone, and what each finds wrong in it.
+COMPOSE = """package androidx.compose.runtime
+@Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.TYPE_PARAMETER, AnnotationTarget.PROPERTY_GETTER)
+annotation class Composable"""
+PLUGGED = """package p
+import androidx.compose.runtime.Composable
+import kotlinx.serialization.Serializable
+
+@Composable fun Text(text: String) {}
+@Composable fun Column(content: @Composable () -> Unit) = content()
+@Composable fun right() = Column { Text("a") }
+fun wrong() { Text("a") }
+
+@Serializable data class Point(val x: Int)
+@Serializable class Unknown(val thread: Thread)
+val descriptor = Point.serializer().descriptor
+
+annotation class Receiver
+@Receiver fun interface Action<T> { fun run(on: T) }
+fun <T> T.with(action: Action<T>) = action.run(this)
+val length = StringBuilder().with { append("a") }
+
+annotation class Assigned
+@Assigned class Property(var value: String)
+fun Property.assign(to: String) { value = to }
+class Task(val name: Property)
+fun name(task: Task) { task.name = "a"; task.name = 1 }
+"""
+
+
+def plugged():
+    files = [["Composable.kt", COMPOSE], ["Main.kt", PLUGGED]]
+    completed = PLUGGED + "val all = Point.serial"
+    return [json.dumps(request) for request in [
+        ["check", files],
+        ["complete", [files[0], ["Main.kt", completed]], 1, len(completed) - 6, len(completed)],
+        ["describe", files, 1, PLUGGED.index("serializer()")],
+        ["describe", files, 1, PLUGGED.index("append(")],
+    ]]

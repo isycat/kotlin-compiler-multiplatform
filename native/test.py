@@ -78,7 +78,7 @@ assert jdk.resolve() != graal.resolve(), "JAVA_HOME must be another JDK than Gra
 # A class that GraalVM's JDK has and Java 21 has not: an answer that knows it was read from the wrong JDK.
 newer = json.dumps(["check", [["Newer.kt", "val newer = java.lang.IO::class"]]])
 failed = False
-for arguments, requests in (([str(engine / "stdlib.klib")], cases.WEB), (cases.jvm(engine, jdk), [*cases.requests(), newer])):
+for arguments, requests in (([str(engine / "stdlib.klib")], cases.WEB), (cases.jvm(engine, jdk), [*cases.requests(), newer]), (cases.plugins(engine, jdk), cases.plugged())):
     expected = on_jvm(arguments, requests)
     with without_the_compiling_jdk():
         answers = in_library(arguments, requests)

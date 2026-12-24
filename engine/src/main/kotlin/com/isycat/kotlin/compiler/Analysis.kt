@@ -87,7 +87,7 @@ internal class Analysis(target: Target) : AutoCloseable {
     private val disposable = Disposer.newDisposable("Kotlin analysis")
     private val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
         put(CommonConfigurationKeys.MODULE_NAME, Libraries.MODULE)
-        target.configure(this)
+        target.configure(this, disposable)
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
     @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)

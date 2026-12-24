@@ -11,10 +11,11 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 
 private val sources = listOf(
     "core/common/Common.kt", "core/jvm/Platform.kt", "core/jvm/Machine.java", "core/wasm/Platform.kt", "app/App.kt", "app/Mistakes.kt",
+    "notes/Notes.kt", "notes/Mistakes.kt",
 )
 
 /**
- * Compiles a project of two modules with Kotlin's own compiler, for Java and for WebAssembly, and tells what it said and made:
+ * Compiles a project of three modules, one of them with the compiler plugins of Compose and serialization, with Kotlin's own compiler, for Java and for WebAssembly, and tells what it said and made:
  * the same wherever this program runs. The project and the libraries are resources, unpacked into a directory first.
  */
 fun main() {
@@ -52,6 +53,14 @@ fun main() {
     compile("app for Java", K2JVMCompiler(), *java, "-cp", classes, "-module-name", "app", "-d", "$work/java/app", "$work/project/app/App.kt")
     compile("mistakes for Java", K2JVMCompiler(), *java, "-cp", classes, "-module-name", "app", "-d", "$work/java/none", "$work/project/app")
 
+    val plugins = arrayOf(
+        "-Xplugin=" + listOf("compose-compiler", "serialization-compiler").joinToString(",") { unpacked("libraries/$it.jar").path },
+        "-P", "plugin:androidx.compose.compiler.plugins.kotlin:sourceInformation=true",
+    )
+    val used = listOf(jdk, stdlib, unpacked("libraries/runtime.jar"), unpacked("libraries/serialization-core.jar")).joinToString(File.pathSeparator)
+    compile("notes for Java", K2JVMCompiler(), *java, *plugins, "-jvm-target", "11", "-cp", used, "-module-name", "notes", "-d", "$work/java/notes", "$work/project/notes/Notes.kt")
+    compile("mistakes in notes for Java", K2JVMCompiler(), *java, *plugins, "-jvm-target", "11", "-cp", used, "-module-name", "notes", "-d", "$work/java/none", "$work/project/notes")
+
     val klib = unpacked("libraries/stdlib.klib")
     fun web(module: String, libraries: List<String>, vararg files: String) = compile("$module for WebAssembly", KotlinWasmCompiler(),
         "-nopack", "-Xklib-relative-path-base=$work", "-Xdisable-default-scripting-plugin", "-libraries", libraries.joinToString(File.pathSeparator),
@@ -59,6 +68,9 @@ fun main() {
     web("core", listOf(klib.path), *fragments("wasm"))
     web("app", listOf(klib.path, "$work/web/core"), "$work/project/app/App.kt")
     web("mistakes", listOf(klib.path, "$work/web/core"), "$work/project/app")
+    val usedOnWeb = listOf(klib.path, unpacked("libraries/runtime.klib").path, unpacked("libraries/serialization-core.klib").path)
+    web("notes", usedOnWeb, *plugins, "$work/project/notes/Notes.kt")
+    web("mistakes in notes", usedOnWeb, *plugins, "$work/project/notes")
 
     for (made in listOf("java", "web")) for (file in File(work, made).walk().filter(File::isFile).sortedBy { it.invariantSeparatorsPath }) {
         val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }

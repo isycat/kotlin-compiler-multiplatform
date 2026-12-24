@@ -3,13 +3,14 @@ name: CI
 # Builds the packages, then the examples with them for every target, on every push and pull request. What a push to main or a release tag
 # built and tested is then published to https://repo.isycat.com, all or nothing:
 #   - push to main            -> <version= of gradle.properties>-SNAPSHOT, over the last one
-#   - push tag release-<ver>  -> <ver>; gradle.properties on main is then moved past it (the "next" job)
+#   - push tag release-<ver>  -> <ver>; gradle.properties on dev is then moved past it (the "next" job)
+# Work goes to dev, which is built and tested and publishes nothing; main is brought up to it by a fast-forward.
 # Standard runners only.
 
 on:
     push:
-        # A thread's own branch is built and tested as main is, and not published.
-        branches: [ main, 'rbt/**' ]
+        # Only main is published.
+        branches: [ main, dev, 'rbt/**' ]
         tags:
             - 'release-[0-9]+.[0-9]+.[0-9]+*'
     pull_request:
@@ -33,6 +34,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - name: The publish's checks hold
               run: python3 scripts/test_publication_check.py
             - name: Version
@@ -91,6 +94,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -121,7 +126,7 @@ jobs:
                   python examples/kotlinc/test.py
 
     # Both on one Mac, and no publish waits for it: GitHub's Macs are few, and can take an hour to come. A release is tagged on
-    # a commit of main that passed here.
+    # a commit of dev that passed here.
     mac:
         needs: [ packages, web ]
         name: JVM, native and webkit (macos-latest)
@@ -138,6 +143,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -189,6 +196,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -252,6 +261,8 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
             - uses: actions/download-artifact@v4
               with:
                   name: packages
@@ -314,7 +325,7 @@ jobs:
         steps:
             - uses: actions/checkout@v4
               with:
-                  ref: main
+                  ref: dev
             - name: Move gradle.properties past the release
               env:
                   RELEASED: ${{ needs.packages.outputs.version }}
@@ -322,12 +333,12 @@ jobs:
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   for attempt in 1 2 3 4; do
-                    git fetch -q origin main && git reset -q --hard origin/main
+                    git fetch -q origin dev && git reset -q --hard origin/dev
                     python3 scripts/publication-check.py next gradle.properties "$RELEASED"
                     if git diff --quiet; then exit 0; fi
                     git commit -qam "chore(version): the next snapshots follow $RELEASED"
-                    if git push -q origin HEAD:main; then exit 0; fi
+                    if git push -q origin HEAD:dev; then exit 0; fi
                     sleep $((attempt * 5))
                   done
-                  echo "::error::gradle.properties on main could not be moved past $RELEASED: change version= by hand"
+                  echo "::error::gradle.properties on dev could not be moved past $RELEASED: change version= by hand"
                   exit 1

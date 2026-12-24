@@ -81,7 +81,7 @@ jobs:
             matrix:
                 include:
                     - { runner: ubuntu-latest, browser: chrome }
-                    - { runner: ubuntu-latest, browser: firefox }
+                    - { runner: windows-latest, browser: firefox }
                     - { runner: windows-latest, browser: msedge }
                     - { runner: macos-latest, browser: webkit }
         name: ${{ matrix.browser }} (${{ matrix.runner }})
@@ -98,7 +98,7 @@ jobs:
             - name: Playwright
               run: |
                   npm install --no-save playwright-core@$PLAYWRIGHT
-                  case ${{ matrix.browser }} in firefox|webkit) npx playwright-core install --with-deps ${{ matrix.browser }};; esac
+                  case ${{ matrix.browser }} in firefox|webkit) npx playwright-core install ${{ matrix.browser }};; esac
             - name: The page's compiler checks, completes and describes
               run: node browser/test.cjs ${{ matrix.browser }}
 

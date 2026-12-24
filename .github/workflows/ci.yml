@@ -24,7 +24,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                runner: [ ubuntu-latest, windows-latest, macos-latest ]
+                runner: [ ubuntu-latest, windows-latest ]
         name: engine (${{ matrix.runner }})
         runs-on: ${{ matrix.runner }}
         steps:
@@ -83,7 +83,6 @@ jobs:
                     - { runner: ubuntu-latest, browser: chrome }
                     - { runner: windows-latest, browser: firefox }
                     - { runner: windows-latest, browser: msedge }
-                    - { runner: macos-latest, browser: webkit }
         name: ${{ matrix.browser }} (${{ matrix.runner }})
         runs-on: ${{ matrix.runner }}
         defaults:
@@ -98,9 +97,34 @@ jobs:
             - name: Playwright
               run: |
                   npm install --no-save playwright-core@$PLAYWRIGHT
-                  case ${{ matrix.browser }} in firefox|webkit) npx playwright-core install ${{ matrix.browser }};; esac
+                  case ${{ matrix.browser }} in firefox) npx playwright-core install firefox;; esac
             - name: The page's compiler checks, completes and describes
               run: node browser/test.cjs ${{ matrix.browser }}
+
+    # Both on one Mac, and no publish waits for it: GitHub's Macs are few, and can take an hour to come. A release is tagged on
+    # a commit of main that passed here.
+    mac:
+        needs: page
+        name: engine and webkit (macos-latest)
+        runs-on: macos-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+            - uses: gradle/actions/setup-gradle@v4
+            - name: The engine's tests, on this system's JVM
+              run: ./gradlew :engine:test
+            - uses: actions/download-artifact@v4
+              with:
+                  name: page
+                  path: browser/build/page
+            - name: The page's compiler checks, completes and describes
+              run: |
+                  npm install --no-save playwright-core@$PLAYWRIGHT
+                  npx playwright-core install webkit
+                  node browser/test.cjs webkit
 
     # All or nothing: every artifact is built and checked in a local stage before the first byte is uploaded, and the
     # repository is checked after it, as it refuses a release's second upload.

@@ -167,12 +167,6 @@ jobs:
                   ./gradlew --stop
                   ./gradlew -p examples/answers nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
                   python examples/answers/native-test.py --glibc
-            - name: A native kotlinc takes plugins it wasn't built with, and makes what it makes on a JVM
-              run: |
-                  ./gradlew -p examples/kotlinc installDist testFiles "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
-                  ./gradlew --stop
-                  ./gradlew -p examples/kotlinc nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
-                  python examples/kotlinc/test.py
             - uses: actions/download-artifact@v4
               with:
                   name: page
@@ -182,6 +176,13 @@ jobs:
                   npm install --no-save playwright-core@$PLAYWRIGHT
                   npx playwright-core install webkit
                   node examples/answers/page-test.cjs webkit
+            # Last: it takes twice the memory that GitHub's Macs have, and so by far the longest.
+            - name: A native kotlinc takes plugins it wasn't built with, and makes what it makes on a JVM
+              run: |
+                  ./gradlew -p examples/kotlinc installDist testFiles "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  ./gradlew --stop
+                  ./gradlew -p examples/kotlinc nativeImage "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  python examples/kotlinc/test.py
 
     # WebAssembly is the same for every system.
     web:

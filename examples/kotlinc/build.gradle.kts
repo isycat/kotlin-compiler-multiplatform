@@ -10,7 +10,11 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 application { mainClass = "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler" }
 
 // Any plugin's jar can be given to it as it runs: none is on its class path.
-tasks.nativeImage { loadsPlugins = true }
+tasks.nativeImage {
+    loadsPlugins = true
+    // For a machine with little memory, as GitHub's Macs are: -PimageArguments="-Ob -J-Xmx9g".
+    arguments.addAll(providers.gradleProperty("imageArguments").map { it.split(" ") }.orElse(emptyList()))
+}
 
 /** For test.py: plugins that the image isn't built with, and the libraries of the code they compile. */
 val plugins = configurations.create("plugins") { isTransitive = false }

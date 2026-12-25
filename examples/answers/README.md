@@ -19,7 +19,7 @@ const problems = JSON.parse(await dittoK2(JSON.stringify(["check", [["Main.kt", 
 - While the compiler loads, the window gets `dittok2` events, their `detail` `{loaded, size}` in bytes, then `{ready: true}`
   or `{failed: why}`.
 - Without garbage collected WebAssembly `dittoK2` is not there. Chrome and Edge have it from 119, Firefox from 120, Safari from 18.2.
-- A browser's stack is smaller than a JVM's: code nested some 80 lambdas, or 300 calls, deep is answered with a failure, in Safari from between 20 and 40 lambdas. The
+- A browser's stack is smaller than a JVM's: code nested some 80 lambdas, or 300 calls, deep is answered with a failure, in Safari from some 26 lambdas, and from fewer in its first seconds. The
   next request works.
 
 

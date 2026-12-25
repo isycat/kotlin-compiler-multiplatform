@@ -45,6 +45,9 @@ public abstract class ImageTask extends DefaultTask {
 
     @Inject protected abstract FileSystemOperations getFiles();
 
+    /** The GraalVM that makes the image. */
+    Tools.Tool graalvm() { return Tools.GRAALVM; }
+
     /** Makes the image in {@code work}, an empty directory, and what is to be kept of it in {@code output}, another. */
     abstract void image(Path graalvm, Path work, Path output) throws IOException;
 
@@ -54,7 +57,7 @@ public abstract class ImageTask extends DefaultTask {
         getFiles().delete(it -> it.delete(output, work));
         Files.createDirectories(output);
         Files.createDirectories(work);
-        Path archive = tools().archive(Tools.GRAALVM);
+        Path archive = tools().archive(graalvm());
         Path graalvm = Tools.MAC ? archive.resolve("Contents/Home") : archive;
         image(graalvm, work, output);
         // An image holds parts of GraalVM, whose terms go with it.
@@ -81,6 +84,14 @@ public abstract class ImageTask extends DefaultTask {
             it.environment("JAVA_HOME", graalvm.toString());
             it.environment(environment);
         });
+    }
+
+    /** Runs native-image in {@code work}. Its arguments go in a file, as Windows allows a .cmd 8,191 characters. */
+    void nativeImage(Path graalvm, Path work, List<String> arguments, Map<String, String> environment) throws IOException {
+        var lines = new StringBuilder();
+        for (String argument : arguments) lines.append('"').append(argument.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"\n");
+        Path file = Files.writeString(Files.createDirectories(work.resolve("given")).resolve("arguments"), lines);
+        run(graalvm, work, "native-image", List.of("@" + file), environment);
     }
 
     static void keep(Path from, Path to) throws IOException { Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING); }

@@ -52,11 +52,14 @@ server.listen(0, "127.0.0.1", async () => {
         assert.ok((await ask("complete", list, 1, list.length - 2, list.length)).some(o => o[0] === "filter" && o[3] === "filter {  }"))
         assert.match((await ask("describe", list, 1, list.indexOf("twice")))[0], /^fun twice\(x: Int\)/)
         // Nested code has the compiler deep in its own calls. How deep fits is the browser's: WebKit's stack is the smallest, and
-        // holds less until it has optimised the code. So 150 parentheses are only asked of the others.
+        // holds less until it has optimised the code: 20 lambdas at once may fail there, and are right when they come two at a time, as
+        // when they are typed. The deepest are only asked of the others.
         const parentheses = depth => "package p\nval deep = " + "(".repeat(depth) + "1" + ")".repeat(depth)
         const lambdas = depth => "package p\nval deep = " + "run { ".repeat(depth) + "1" + " }".repeat(depth)
         for (const [nested, name, most] of [[parentheses, "parentheses", 150], [lambdas, "lambdas", 40]])
             for (const depth of [most / 5, most / 2, most]) {
+                if (process.argv[2] === "webkit" && depth < most)
+                    for (let less = 2; less < depth; less += 2) assert.deepEqual(await check(nested(less)), [])
                 const found = await check(nested(depth))
                 console.log(depth, name + ":", String(found).slice(0, 100) || "right")
                 if (depth < most || process.argv[2] !== "webkit") assert.deepEqual(found, [])

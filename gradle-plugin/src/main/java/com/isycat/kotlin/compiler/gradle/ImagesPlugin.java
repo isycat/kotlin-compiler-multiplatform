@@ -42,6 +42,7 @@ public class ImagesPlugin implements Plugin<Project> {
             project.getTasks().register("nativeImage", NativeImage.class, task -> {
                 task.setDescription("Compiles the program for this system: an executable, or a library of its C functions.");
                 task.getSharedLibrary().convention(false);
+                task.getLoadsPlugins().convention(false);
                 task.getOutput().convention(project.getLayout().getBuildDirectory().dir("nativeImage"));
             });
             project.getTasks().register("webImage", WebImage.class, task -> {

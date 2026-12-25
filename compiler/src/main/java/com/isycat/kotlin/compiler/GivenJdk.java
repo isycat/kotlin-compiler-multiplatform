@@ -37,7 +37,7 @@ final class OpenJdk {
     OpenJdk(JdkFiles provider, Map<String, ?> environment) throws IOException {}
 }
 
-/** The JDK whose modules are being opened: GraalVM would keep the path of the one that compiled the image, which is on no other machine. */
+/** The JDK whose modules are being opened, in place of the one the program started with: what the class finds as it is made ready is dropped. */
 @TargetClass(className = "jdk.internal.jrtfs.SystemImage")
 final class JdkImage {
     @Alias @InjectAccessors(JdkHome.class) static String RUNTIME_HOME;
@@ -47,14 +47,17 @@ final class JdkImage {
 
     static final class Modules {
         static Path get() { return Path.of(JdkHome.get(), "lib", "modules"); }
+        static void set(Path found) {}
     }
 
     static final class ModulesExist {
         static boolean get() { return Files.isRegularFile(Modules.get()); }
+        static void set(boolean found) {}
     }
 
     static final class Exploded {
         static Path get() { return Path.of(JdkHome.get(), "modules"); }
+        static void set(Path found) {}
     }
 }
 
@@ -65,4 +68,6 @@ final class JdkHome {
         String home = asked.get();
         return home != null ? home : System.getProperty("java.home");
     }
+
+    static void set(String found) {}
 }

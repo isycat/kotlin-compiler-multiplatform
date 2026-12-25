@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -24,8 +26,20 @@ public abstract class NativeImage extends ImageTask {
     /** Whether to make a library, of the program's `@CEntryPoint` functions, in place of an executable. */
     @Input public abstract Property<Boolean> getSharedLibrary();
 
+    /** Whether the program can load a jar's classes as it runs, so any compiler plugin that {@code -Xplugin} names. The image is larger and slower with it. */
+    @Input public abstract Property<Boolean> getLoadsPlugins();
+
     /** What the program does most, recorded by an image made with `--pgo-instrument`: a fifth faster with it. */
     @InputFile @Optional @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getProfile();
+
+    /** GraalVM's own loading of classes; what a plugin calls of the compiler and the libraries (PluginsFeature), and of Java's innermost packages, whose private parts loaded classes use for lambdas and texts. */
+    private static final List<String> LOADS_PLUGINS = List.of("-H:+UnlockExperimentalVMOptions", "-H:+RuntimeClassLoading", "-H:-PreserveIncludesJNI",
+        "-H:Preserve=" + Stream.of("java.lang", "java.lang.invoke", "java.lang.ref", "java.lang.reflect", "java.lang.runtime",
+            "java.util.concurrent.atomic", "java.util.concurrent.locks", "sun.invoke.util").map(it -> "package=" + it).collect(Collectors.joining(",")),
+        "--features=com.isycat.kotlin.compiler.PluginsFeature");
+
+    @Override
+    Tools.Tool graalvm() { return getLoadsPlugins().get() ? Tools.GRAALVM_LOADING : Tools.GRAALVM; }
 
     /**
      * The profile with its counts of calls and branches, and without the stacks it sampled: the compiler's are hundreds of calls deep, and
@@ -58,6 +72,7 @@ public abstract class NativeImage extends ImageTask {
         List<String> arguments = new ArrayList<>(List.of("-O2", "-march=compatibility", "-R:MinHeapSize=1g", "-R:MaxNewSize=256m", "-cp", jars(getClasspath())));
         if (getProfile().isPresent()) arguments.add("--pgo=" + withoutStacks(getProfile().get().getAsFile(), work));
         if (getSharedLibrary().get()) arguments.add("--shared");
+        if (getLoadsPlugins().get()) arguments.addAll(LOADS_PLUGINS);
         arguments.addAll(getArguments().get());
         if (!getSharedLibrary().get()) arguments.add(getMainClass().get());
         arguments.addAll(List.of("-o", getImageName().get()));

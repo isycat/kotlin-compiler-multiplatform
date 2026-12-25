@@ -52,10 +52,17 @@ The compiler reads in the jar that `-Xplugin` names which classes to make, and f
 serialization's, SAM-with-receiver's, assignment's and scripting's are tried; Gradle names scripting's
 (`kotlin-scripting-compiler-embeddable`) in every compilation.
 
+With `tasks.nativeImage { loadsPlugins = true }` the program also takes the jar of a plugin that it wasn't built with: GraalVM
+(25i6, for such an image) loads its classes as the program runs, and compiles what they run most to machine code. The image is
+some three times larger and half as slow again, with plugins or without, and building it takes 14 GB of free memory. It keeps what a plugin may call of the compiler, of Kotlin's
+library and of Java's
+([`PluginsFeature.java`](compiler/src/main/java/com/isycat/kotlin/compiler/PluginsFeature.java)); a plugin that calls something
+else of them ends the program.
+
 ## What an image can't do
 
-- Load a jar's classes while it runs: a compiler plugin, an annotation processor or a script's definition has to be on the
-  program's class path as it is built.
+- Load a jar's classes while it runs, unless it is native and built with `loadsPlugins`: a compiler plugin, an annotation
+  processor or a script's definition has to be on the program's class path as it is built.
 - In a page there is no JDK and no disk. The program puts the libraries it compiles against, the JDK's classes too, into the
   image's own files, as [`examples/modules`](examples/modules) does.
 - A browser's stack is smaller than a JVM's: code nested some 80 lambdas deep fails there, in Safari from between 20 and 40.
@@ -67,6 +74,8 @@ Each is a Gradle project of its own.
 
 - [`modules`](examples/modules) compiles a project of three modules with `K2JVMCompiler` and `KotlinWasmCompiler`: `expect` and
   `actual`, `internal`, Kotlin and Java files that use each other, and Compose's and serialization's plugins. It says and makes the same on a JVM, native and in a page.
+- [`kotlinc`](examples/kotlinc) is `kotlinc` itself, native, for any compiler plugin. Its test compiles files with five that it
+  isn't built with, two of them not JetBrains': it says and makes the same as on a JVM.
 - [`answers`](examples/answers) keeps the compiler running for an editor: a page's worker, or a native library, is asked for a
   file's problems, completions and descriptions as it is typed. Its page is published as
   `kotlin-compiler-multiplatform-browser`; its [README](examples/answers/README.md) has the requests.

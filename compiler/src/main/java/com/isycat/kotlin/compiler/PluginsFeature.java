@@ -61,12 +61,42 @@ final class PluginsFeature implements Feature {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+        Set<Class<?>> called = called(access);
         for (String name : names) {
             Class<?> of = access.findClassByName(name.substring(0, name.length() - ".class".length()).replace('/', '.'));
-            if (of == null || !visible(of.getModifiers())) continue;
+            if (of == null || !visible(of.getModifiers()) || called != null && !called.contains(of)) continue;
             // A public class' members may be of a superclass that isn't.
             for (Class<?> part = of; part != null && (part == of || !visible(part.getModifiers())); part = part.getSuperclass()) keep(part);
         }
+    }
+
+    /** TRIAL: the classes that the plugins in a directory name, and those they inherit from. */
+    private static Set<Class<?>> called(BeforeAnalysisAccess access) {
+        String directory = System.getProperty("trial.plugins");
+        if (directory == null) return null;
+        Set<Class<?>> found = new java.util.HashSet<>();
+        for (var file : new java.io.File(directory).listFiles()) try (var jar = new JarFile(file)) {
+            for (var entry : jar.stream().filter(it -> it.getName().endsWith(".class") && !it.getName().startsWith("META-INF/")).toList()) {
+                var read = new org.jetbrains.org.objectweb.asm.ClassReader(jar.getInputStream(entry).readAllBytes());
+                var buffer = new char[read.getMaxStringLength()];
+                for (int i = 1; i < read.getItemCount(); i++) {
+                    int at = read.getItem(i);
+                    if (at == 0 || read.readByte(at - 1) != 7) continue;
+                    String name = read.readUTF8(at, buffer);
+                    if (!name.startsWith("[")) add(found, access.findClassByName(name.replace('/', '.')));
+                }
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        System.out.println("TRIAL: " + found.size() + " classes that the plugins name");
+        return found;
+    }
+
+    private static void add(Set<Class<?>> found, Class<?> of) {
+        if (of == null || !found.add(of)) return;
+        add(found, of.getSuperclass());
+        for (Class<?> part : of.getInterfaces()) add(found, part);
     }
 
     private static boolean in(Pattern packages, String file) {

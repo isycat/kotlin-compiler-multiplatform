@@ -86,6 +86,6 @@ jobs:
                   ./gradlew -p examples/kotlinc installDist testFiles "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
                   ./gradlew --stop
                   sysctl hw.memsize hw.ncpu; (while sleep 120; do date -u +%T; sysctl -n vm.swapusage; done) &
-                  ./gradlew -p examples/kotlinc nativeImage "-PimageArguments=-Ob -J-Xmx9g" "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
+                  ./gradlew -p examples/kotlinc nativeImage "-PimageArguments=-Ob -J-Xmx6g -J-Dtrial.plugins=$PWD/examples/kotlinc/build/testFiles/plugins" "-Prepository=$PWD/build/stage" "-Pcompiler=$VERSION"
                   python examples/kotlinc/test.py
 

@@ -65,7 +65,7 @@ else of them ends the program.
   processor or a script's definition has to be on the program's class path as it is built.
 - In a page there is no JDK and no disk. The program puts the libraries it compiles against, the JDK's classes too, into the
   image's own files, as [`examples/modules`](examples/modules) does.
-- A browser's stack is smaller than a JVM's: code nested some 80 lambdas deep fails there, in Safari from between 20 and 40.
+- A browser's stack is smaller than a JVM's: code nested some 80 lambdas deep fails there, in Safari from some 26, and from fewer in its first seconds.
 - A page needs garbage collected WebAssembly: Chrome and Edge from 119, Firefox from 120, Safari from 18.2.
 
 ## Examples
